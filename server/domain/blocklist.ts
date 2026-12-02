@@ -71,3 +71,10 @@ export function recordBlockedAttempt(entry: BlockEntry, what: string) {
 }
 
 export const BLOCKED_MESSAGE = 'We’re not able to take this order online. Please contact us directly.';
+
+/** For orders staff type in: is this customer (or the address/phone on the order) on the blocklist? */
+export function blockedForStaff(x: { customer_id?: string | null; customer?: { name?: string | null; phone?: string | null; email?: string | null; address?: string | null } | null; delivery_address?: string | null; contact_phone?: string | null }): BlockEntry | null {
+  const c = x.customer_id ? (db().prepare('SELECT name, phone, email, address FROM customers WHERE id = ?').get(x.customer_id) as any) : x.customer;
+  const who: Identity = { name: c?.name, phone: c?.phone, email: c?.email, address: x.delivery_address ?? c?.address };
+  return blockedEntry(who) ?? (x.contact_phone ? blockedEntry({ phone: x.contact_phone }) : null) ?? (contactBlocked({ phone: c?.phone, email: c?.email }) ? blockedEntry({ phone: c?.phone, email: c?.email }) : null);
+}

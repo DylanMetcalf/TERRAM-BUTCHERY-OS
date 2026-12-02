@@ -794,6 +794,33 @@ describe('blocked customers', () => {
     expect((await pub().post('/api/public/account/verify', { email: 'blocked@example.org', code: '123456' })).status).toBe(400);
   });
 
+  it('orders typed in by staff are flagged: needs a deliberate “create anyway”, is audited, and nobody else is affected', async () => {
+    const manager = await signedIn('manager');
+    const item = [{ product_id: productId('beef_mince_lean'), sale_option: '500g', qty: { kind: 'count', count: 1 } }];
+    const base = { source: 'phone', status: 'confirmed', fulfilment_type: 'collection', items: item };
+    // live warning
+    expect((await manager.post('/api/orders/block-check', { customer: { name: 'Anyone', phone: '0825550100' } })).body).toMatchObject({ blocked: true, label: 'Example Butchery' });
+    expect((await manager.post('/api/orders/block-check', { customer: { name: 'Anyone', phone: '0825550199' } })).body).toMatchObject({ blocked: false });
+    // blocked: refused until acknowledged
+    const before = orders();
+    const refused = await manager.post('/api/orders', { ...base, customer: { name: 'Anyone', phone: '082 555 0100', email: null } });
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toMatch(/blocked_customer/);
+    expect(orders()).toBe(before);
+    const chosen = await manager.post('/api/orders', { ...base, customer: { name: 'Anyone', phone: '082 555 0100', email: null }, acknowledge_blocked: true });
+    expect(chosen.status).toBe(200);
+    expect((db().prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'blocklist.override'").get() as any).n).toBe(1);
+    // an existing customer record that carries the blocked number is flagged too
+    const existing = createOrder({ customer: { new: { name: 'Old Record', phone: '0825550100', email: null } }, source: 'phone', status: 'confirmed', fulfilment_type: 'collection', items: item as any }, STAFF);
+    expect((await manager.post('/api/orders', { ...base, customer_id: existing.customer_id })).status).toBe(409);
+    // everyone else is untouched: similar names, same first name, same street name, nearby number
+    for (const c of [{ name: 'Sam Example', phone: '082 555 0101' }, { name: 'Example Foods', phone: '082 555 0102' }, { name: 'Sam Butchery', phone: '082 555 0103' }]) {
+      const r = await manager.post('/api/orders', { ...base, customer: { ...c, email: null }, client_ref: undefined });
+      expect(r.status, c.name).toBe(200);
+    }
+    expect((await manager.post('/api/orders', { ...base, customer: { name: 'Neighbour', phone: '082 555 0104', email: null }, fulfilment_type: 'delivery', delivery_address: '2 Sample Road, Town' })).status).toBe(200);
+  });
+
   it('the list is in Settings and can be changed by an administrator (not by managers)', async () => {
     const manager = await signedIn('admin');
     expect((await (await signedIn('manager')).req('PUT', '/api/admin/settings/blocklist', { entries: [] })).status).toBe(403);
