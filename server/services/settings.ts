@@ -94,6 +94,8 @@ export interface BusinessSettings {
   stock: { seeded: boolean };
   customerForm: { enabled: boolean; intro: string; confirmationMessage: string; showPrices: boolean; terms: string; /** Shown when choosing a date. */ noticeNote: string; /** Who gets an email for every online order. */ notifyEmails: string[]; /** Email the customer a copy of their order when they give an address. */ emailCustomer: boolean; /** Tells customers that order updates come by email and delivery is arranged on WhatsApp. */ emailNote: string };
   /** Brand kit: logo (data URL), generated square app icons, and the main brand colour. */
+  /** People who may not order or sign in on the website (see domain/blocklist.ts). */
+  blocklist: { entries: { id: string; label: string; phones: string[]; emails: string[]; businesses: string[]; addresses: string[]; note: string; added_at: string }[] };
   brand: { logo: string | null; icon192: string | null; icon512: string | null; primary: string; showName: boolean; version: number };
 }
 
@@ -213,6 +215,8 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
       'A delivery fee may apply depending on distance; we’ll confirm it with you.',
     ].join('\n'),
   },
+  // Empty by default: blocked people are entered in Settings → Blocked customers (kept in the database, not in the code)
+  blocklist: { entries: [] },
   brand: { logo: null, icon192: null, icon512: null, primary: DEFAULT_BRAND_COLOUR, showName: true, version: 0 },
 };
 

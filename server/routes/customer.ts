@@ -1,3 +1,4 @@
+import { contactBlocked } from '../domain/blocklist.js';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
@@ -160,7 +161,9 @@ r.get('/o/:token/reorder', linkLimit, (c) => c.json(reorderDraft(orderFor(c))));
 
 r.post('/account/code', rateLimit('account-code', 6, 15 * 60_000), async (c) => {
   const input = await body(c, z.object({ email: z.string().trim().max(200).optional(), phone: z.string().trim().max(40).optional() }));
-  if (input.phone) requestSignInCodeByPhone(input.phone);
+  if (input.phone ? contactBlocked({ phone: input.phone }) : input.email ? contactBlocked({ email: input.email }) : false) {
+    // Blocked: nothing is sent, and the answer is the same as for anyone we don't know
+  } else if (input.phone) requestSignInCodeByPhone(input.phone);
   else if (input.email) requestSignInCode(input.email);
   else throw badRequest('Enter your mobile number or email address.');
   // Same answer whether or not we know the number or address
@@ -169,7 +172,8 @@ r.post('/account/code', rateLimit('account-code', 6, 15 * 60_000), async (c) => 
 
 r.post('/account/verify', rateLimit('account-verify', 15, 15 * 60_000), async (c) => {
   const input = await body(c, z.object({ email: z.string().trim().max(200).optional(), phone: z.string().trim().max(40).optional(), code: z.string().trim().max(12) }));
-  const session = input.phone ? verifySignInByPhone(input.phone, input.code) : input.email ? verifySignInCode(input.email, input.code) : null;
+  const blockedSignIn = input.phone ? contactBlocked({ phone: input.phone }) : input.email ? contactBlocked({ email: input.email }) : false;
+  const session = blockedSignIn ? null : input.phone ? verifySignInByPhone(input.phone, input.code) : input.email ? verifySignInCode(input.email, input.code) : null;
   if (!session) throw new AppError(400, 'That code isn’t right or has expired. Check the latest email, or ask for a new code.', 'bad_code');
   setCookie(c, CUSTOMER_COOKIE, session.token, { httpOnly: true, sameSite: 'Lax', secure: secure(), path: '/', expires: session.expires });
   return c.json({ ok: true });
@@ -179,6 +183,7 @@ r.post('/account/verify', rateLimit('account-verify', 15, 15 * 60_000), async (c
 r.post('/account/link', rateLimit('account-link', 20, 15 * 60_000), async (c) => {
   const input = await body(c, z.object({ token: z.string().max(400) }));
   const email = emailFromAccountLink(input.token);
+  if (email && contactBlocked({ email })) throw new AppError(400, 'That link has expired. Enter your email below and we’ll send you a code instead.', 'bad_link');
   if (!email) throw new AppError(400, 'That link has expired. Enter your email below and we’ll send you a code instead.', 'bad_link');
   const session = createCustomerSession(email);
   setCookie(c, CUSTOMER_COOKIE, session.token, { httpOnly: true, sameSite: 'Lax', secure: secure(), path: '/', expires: session.expires });

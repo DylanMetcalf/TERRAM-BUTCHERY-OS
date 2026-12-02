@@ -21,6 +21,7 @@ import { onOrderReceived } from '../domain/lifecycle.js';
 import { listProducts, prepGroups, requireProduct, type Product } from '../domain/products.js';
 import { body, PublicOrderSchema } from '../http/schemas.js';
 import { rateLimit } from '../http/security.js';
+import { BLOCKED_MESSAGE, blockedEntry, contactBlocked, recordBlockedAttempt } from '../domain/blocklist.js';
 import { z } from 'zod';
 
 /** Public customer ordering — feeds the same central order engine as everything else. */
@@ -157,6 +158,15 @@ r.post('/orders', rateLimit('public-order', 8, 10 * 60_000), async (c) => {
   if (!s.customerForm.enabled) throw new AppError(503, 'Online ordering is paused at the moment. Please contact us directly.');
   const input = await body(c, PublicOrderSchema);
   if (input.website) return c.json({ ok: true, order_number: null }); // bot trap: pretend success
+  // People the business has blocked can't order, however the details are typed (phone, email, business or address)
+  const blocked =
+    blockedEntry({ name: input.customer.name, phone: input.customer.phone, email: input.customer.email, address: input.delivery_address, businesses: [input.invoice?.billing_name, input.invoice?.company], addresses: [input.invoice?.billing_address] }) ??
+    (input.invoice?.billing_email && contactBlocked({ email: input.invoice.billing_email }) ? blockedEntry({ email: input.invoice.billing_email }) : null) ??
+    (contactBlocked({ phone: input.customer.phone, email: input.customer.email }) ? blockedEntry({ phone: input.customer.phone, email: input.customer.email }) ?? { id: 'linked', label: 'a blocked customer', phones: [], emails: [], businesses: [], addresses: [], note: '', added_at: '' } : null);
+  if (blocked) {
+    recordBlockedAttempt(blocked, 'place an online order');
+    throw new AppError(403, BLOCKED_MESSAGE, 'blocked');
+  }
   const idemKey = `form:${input.client_ref}`;
   const existing = db().prepare('SELECT id FROM orders WHERE idempotency_key = ?').get(idemKey) as any;
   if (existing) {

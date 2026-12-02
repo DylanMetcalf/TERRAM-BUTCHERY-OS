@@ -119,6 +119,7 @@ const SectionSchemas: Record<keyof BusinessSettings, z.ZodTypeAny> = {
       reminderDays: z.number().int().min(0).max(60),
     })
     .partial(),
+  blocklist: z.object({ entries: z.array(z.object({ id: z.string().trim().min(1).max(60), label: z.string().trim().min(1).max(120), phones: z.array(z.string().trim().min(1).max(40)).max(10), emails: z.array(z.string().trim().email('Check the email addresses — one looks wrong.')).max(10), businesses: z.array(z.string().trim().min(2).max(120)).max(10), addresses: z.array(z.string().trim().min(5).max(160)).max(10), note: z.string().trim().max(300), added_at: z.string().max(40) })).max(200) }),
   help: z.object({ faq: z.array(z.object({ q: z.string().trim().min(3).max(200), a: z.string().trim().min(3).max(2000), category: z.string().trim().max(40).optional() })).max(60) }),
   content: z.object({ communityNote: z.string().trim().max(800), aboutIntro: z.string().trim().max(1500), aboutSections: z.array(z.object({ title: z.string().trim().min(1).max(80), body: z.string().trim().min(1).max(3000) })).max(12) }).partial(),
   retention: z.object({ remindersEnabled: z.boolean(), reminderDays: z.number().int().min(3).max(120), feedbackEnabled: z.boolean() }).partial(),

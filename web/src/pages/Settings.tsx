@@ -26,6 +26,7 @@ export default function Settings() {
     { value: 'help', label: 'FAQs' },
     { value: 'website', label: 'About page' },
     ...(can('system.health') ? [{ value: 'messages', label: 'Emails & reminders' }] : []),
+    ...(can('settings.write') ? [{ value: 'blocked', label: 'Blocked customers' }] : []),
     { value: 'assistant', label: 'Assistant' },
     ...(can('users.manage') ? [{ value: 'team', label: 'Team' }] : []),
     ...(can('data.export') ? [{ value: 'data', label: 'Data & backup' }] : []),
@@ -57,6 +58,7 @@ export default function Settings() {
               {tab === 'help' && <HelpSettings s={data.settings} />}
               {tab === 'website' && <WebsiteSettings s={data.settings} />}
               {tab === 'messages' && <MessagesSettings s={data.settings} />}
+              {tab === 'blocked' && <BlockedSettings s={data.settings} />}
               {tab === 'assistant' && <Assistant s={data.settings} env={data.environment} />}
               {tab === 'team' && <Team />}
               {tab === 'data' && <DataBackup />}
@@ -699,6 +701,37 @@ function WebsiteSettings({ s }: { s: any }) {
       </div>
       {c.aboutSections.length < 8 && <Button type="button" icon={<Plus className="size-4" />} onClick={() => setC({ ...c, aboutSections: [...c.aboutSections, { title: '', body: '' }] })}>Add a section</Button>}
       <Field label="“Share the love” note" hint="Shown on the order confirmation, the customer’s order page, About and FAQs, with a button that opens WhatsApp so they can send photos. Leave empty to hide it."><Textarea rows={4} value={c.communityNote ?? ''} onChange={(e) => setC({ ...c, communityNote: e.target.value })} /></Field>
+    </Panel>
+  );
+}
+
+/** People who can't order or sign in on the website. Matches on any phone, email, business name or street address. */
+type BlockRow = { id: string; label: string; phones: string[]; emails: string[]; businesses: string[]; addresses: string[]; note: string; added_at: string };
+function BlockedSettings({ s }: { s: any }) {
+  const [rows, setRows] = useState<BlockRow[]>(s.blocklist?.entries ?? []);
+  const save = useSave('blocklist');
+  const lines = (t: string) => t.split('\n').map((x) => x.trim()).filter(Boolean);
+  const set = (i: number, p: Partial<BlockRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  return (
+    <Panel title="Blocked customers" footer={<Button variant="primary" loading={save.isPending} onClick={() => save.mutate({ entries: rows.filter((r) => r.label.trim()) })}>Save</Button>}>
+      <p className="text-[13.5px] text-ink-2">Anyone matching an entry can’t place an order, get an order-history code or sign in on the website, however they type their details. A first name on its own is never enough. Existing orders stay as they are; staff can still add orders by hand. Remove an entry to lift the block.</p>
+      <div className="space-y-3">
+        {rows.map((r, i) => (
+          <Card key={r.id} className="space-y-3 p-3">
+            <div className="flex gap-2">
+              <Input value={r.label} onChange={(e) => set(i, { label: e.target.value })} placeholder="Who (for your reference)" className="font-semibold" aria-label="Who" />
+              <Button type="button" size="sm" variant="ghost" onClick={() => setRows(rows.filter((_, j) => j !== i))} aria-label="Remove this block">Remove</Button>
+            </div>
+            <Field label="Phone numbers" hint="One per line, written any way."><Textarea rows={2} value={r.phones.join('\n')} onChange={(e) => set(i, { phones: lines(e.target.value) })} /></Field>
+            <Field label="Email addresses" hint="One per line."><Textarea rows={2} value={r.emails.join('\n')} onChange={(e) => set(i, { emails: lines(e.target.value) })} /></Field>
+            <Field label="Business names" hint="Blocked if this appears in the name, invoice details or address."><Textarea rows={2} value={r.businesses.join('\n')} onChange={(e) => set(i, { businesses: lines(e.target.value) })} /></Field>
+            <Field label="Street addresses" hint="e.g. 12 Main Road. Blocked if it appears in a delivery or billing address."><Textarea rows={2} value={r.addresses.join('\n')} onChange={(e) => set(i, { addresses: lines(e.target.value) })} /></Field>
+            <Field label="Note"><Input value={r.note} onChange={(e) => set(i, { note: e.target.value })} /></Field>
+          </Card>
+        ))}
+        {!rows.length && <p className="text-[14px] text-ink-3">No one is blocked.</p>}
+      </div>
+      <Button type="button" icon={<Plus className="size-4" />} onClick={() => setRows([...rows, { id: `blk_${Date.now().toString(36)}`, label: '', phones: [], emails: [], businesses: [], addresses: [], note: '', added_at: new Date().toISOString() }])}>Block someone</Button>
     </Panel>
   );
 }
