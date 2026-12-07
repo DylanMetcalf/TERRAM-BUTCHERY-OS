@@ -46,6 +46,8 @@ export const CreateOrderSchema = z.object({
   contact_phone: optStr(40),
   notes: optStr(2000),
   payment_status: z.enum(['unpaid', 'pending', 'paid']).optional(),
+  /** Staff saw the "blocked customer" warning and are creating the order anyway. */
+  acknowledge_blocked: z.boolean().optional(),
 });
 
 export const OrderPatchSchema = z.object({

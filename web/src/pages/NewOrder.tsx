@@ -77,6 +77,15 @@ export default function NewOrder() {
     enabled: !!d.customer?.id,
   });
 
+  // Is this someone the business has blocked? Checked as the customer / address are filled in
+  const [ackBlocked, setAckBlocked] = useState(false);
+  const blockBody = { customer_id: d.customer?.id, customer: d.customer ? undefined : { name: d.newCustomer?.name ?? '', phone: d.newCustomer?.phone || null, email: d.newCustomer?.email || null }, delivery_address: d.fulfilment === 'delivery' ? d.address || null : null };
+  const { data: block } = useQuery({
+    queryKey: ['block-check', JSON.stringify(blockBody)],
+    queryFn: () => api.post<{ blocked: boolean; label: string | null; note: string | null }>('/api/orders/block-check', blockBody),
+    enabled: !!d.customer || !!d.newCustomer?.name.trim() || !!d.newCustomer?.phone,
+    staleTime: 30_000,
+  });
   const create = useMutation({
     mutationFn: (status: 'confirmed' | 'review') =>
       api.post<{ order: { id: string; order_number: number } }>(
@@ -92,6 +101,7 @@ export default function NewOrder() {
           time_window: d.time || null,
           delivery_address: d.fulfilment === 'delivery' ? d.address || null : null,
           notes: d.notes || null,
+          acknowledge_blocked: block?.blocked && ackBlocked ? true : undefined,
         },
         { idempotencyKey: d.idem },
       ),
@@ -107,6 +117,11 @@ export default function NewOrder() {
     onError: (e) => setError(e instanceof ApiError ? e.message : 'Could not create the order.'),
   });
 
+  const go = (status: 'confirmed' | 'review') => {
+    if (block?.blocked && !ackBlocked) return setError('This customer is blocked. Tick “Create the order anyway” above if you really mean to take it.');
+    setError(null);
+    create.mutate(status);
+  };
   const hasCustomer = !!d.customer || !!d.newCustomer?.name.trim();
   const canSubmit = hasCustomer && d.items.length > 0 && (d.fulfilment === 'collection' || !!d.address.trim() || !!d.customer?.address);
   const dateChips = Array.from({ length: 7 }, (_, i) => addDays(today, i));
@@ -157,6 +172,13 @@ export default function NewOrder() {
                 <span className="flex size-10 items-center justify-center rounded-xl bg-sunken text-ink-2"><UserRound className="size-5" /></span>
                 <span><span className="block font-semibold">Choose a customer</span><span className="text-[13.5px] text-ink-3">Search by name or phone, or add someone new</span></span>
               </button>
+            )}
+            {block?.blocked && (
+              <div className="mt-2 rounded-xl border-2 border-danger bg-danger-soft px-3 py-3 text-[13.5px] text-danger-soft-ink" role="alert">
+                <p className="font-semibold">Blocked customer: {block.label}</p>
+                <p className="mt-0.5">You have chosen not to take orders from this customer{block.note ? ` (${block.note})` : ''}. This matched on their phone, email, business name or address.</p>
+                <label className="mt-2 flex items-center gap-2 font-medium"><input type="checkbox" className="size-4 accent-[var(--danger)]" checked={ackBlocked} onChange={(e) => setAckBlocked(e.target.checked)} />Create the order anyway</label>
+              </div>
             )}
             {((d.customer && !d.customer.email) || (d.newCustomer && !d.newCustomer.email.trim())) && (
               <p className="mt-2 flex gap-2 rounded-xl bg-ochre-soft px-3 py-2.5 text-[13.5px] text-ochre-soft-ink" role="note">
@@ -256,8 +278,8 @@ export default function NewOrder() {
             </dl>
             {error && <p className="mt-4 rounded-xl bg-danger-soft px-3 py-2 text-[13.5px] text-danger-soft-ink">{error}</p>}
             <div className="mt-5 space-y-2">
-              <Button variant="primary" size="lg" full disabled={!canSubmit} loading={create.isPending && create.variables === 'confirmed'} onClick={() => create.mutate('confirmed')}>Create & confirm</Button>
-              <Button full disabled={!canSubmit} loading={create.isPending && create.variables === 'review'} onClick={() => create.mutate('review')}>Save for review</Button>
+              <Button variant="primary" size="lg" full disabled={!canSubmit} loading={create.isPending && create.variables === 'confirmed'} onClick={() => go('confirmed')}>Create & confirm</Button>
+              <Button full disabled={!canSubmit} loading={create.isPending && create.variables === 'review'} onClick={() => go('review')}>Save for review</Button>
             </div>
             <p className="mt-3 text-[12px] text-ink-3">Your draft is kept on this device until you create the order.</p>
           </Card>
@@ -268,8 +290,8 @@ export default function NewOrder() {
       <div className="fixed inset-x-0 bottom-[var(--nav-h)] z-20 border-t border-line bg-surface/95 px-4 py-3 shadow-[0_-6px_16px_rgb(0_0_0/0.05)] backdrop-blur lg:hidden">
         {error && <p className="mb-2 text-[13px] text-danger">{error}</p>}
         <div className="flex gap-2">
-          <Button className="flex-1" disabled={!canSubmit} onClick={() => create.mutate('review')} loading={create.isPending && create.variables === 'review'}>For review</Button>
-          <Button className="flex-[1.4]" variant="primary" disabled={!canSubmit} onClick={() => create.mutate('confirmed')} loading={create.isPending && create.variables === 'confirmed'}>Create & confirm</Button>
+          <Button className="flex-1" disabled={!canSubmit} onClick={() => go('review')} loading={create.isPending && create.variables === 'review'}>For review</Button>
+          <Button className="flex-[1.4]" variant="primary" disabled={!canSubmit} onClick={() => go('confirmed')} loading={create.isPending && create.variables === 'confirmed'}>Create & confirm</Button>
         </div>
       </div>
 

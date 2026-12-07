@@ -53,6 +53,9 @@ import { raiseException } from '../domain/exceptions.js';
 import { actorOf, requirePerm, roleOf, type Env } from '../http/context.js';
 import { body, CreateOrderSchema, ItemSchema, OrderPatchSchema, QtySchema, PrepSchema, ymdParam } from '../http/schemas.js';
 import { json } from '../db/db.js';
+import { AppError } from '../lib/errors.js';
+import { audit } from '../services/audit.js';
+import { blockedForStaff } from '../domain/blocklist.js';
 
 const r = new Hono<Env>();
 
@@ -133,9 +136,21 @@ r.get('/', requirePerm('orders.read'), (c) => {
   return c.json({ orders, total, limit, offset, counts });
 });
 
+/** Live warning while an order is typed in: is this someone the business has blocked? Shows nothing about anyone else. */
+r.post('/block-check', requirePerm('orders.write'), async (c) => {
+  const input = await body(c, z.object({ customer_id: z.string().max(64).optional(), customer: z.object({ name: z.string().max(200).nullish(), phone: z.string().max(40).nullish(), email: z.string().max(200).nullish(), address: z.string().max(300).nullish() }).optional(), delivery_address: z.string().max(300).nullish() }));
+  const e = blockedForStaff(input);
+  return c.json({ blocked: !!e, label: e?.label ?? null, note: e?.note || null });
+});
+
 r.post('/', requirePerm('orders.write'), async (c) => {
   const input = await body(c, CreateOrderSchema);
   if (!input.customer_id && !input.customer) throw badRequest('Choose or add a customer.');
+  const blocked = blockedForStaff(input);
+  if (blocked) {
+    if (!input.acknowledge_blocked) throw new AppError(409, `Blocked customer: ${blocked.label}. You have chosen not to take orders from them. Tick “create anyway” only if you really mean to.`, 'blocked_customer');
+    audit(actorOf(c), 'blocklist.override', 'blocklist', blocked.id, `Order typed in for blocked customer “${blocked.label}” after the warning`);
+  }
   const idem = c.req.header('idempotency-key') ?? null;
   const order = createOrder(
     {

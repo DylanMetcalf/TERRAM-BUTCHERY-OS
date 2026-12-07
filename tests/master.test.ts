@@ -749,3 +749,87 @@ describe('saved wording and snooze (follow-ups)', () => {
     expect(s[1].body).toBe(own); // their own wording is never touched
   });
 });
+
+describe('blocked customers', () => {
+  beforeEach(() => {
+    updateSettings('blocklist', { entries: [{ id: 'blk_example', label: 'Example Butchery', phones: ['+27 82 555 0100', '+27 (11) 555-0199'], emails: [], businesses: ['Example Butchery'], addresses: ['1 Sample Road'], note: '', added_at: '2026-12-02T00:00:00.000Z' }] }, null);
+  });
+  const orders = () => (db().prepare('SELECT COUNT(*) n FROM orders').get() as any).n as number;
+  const attempt = (customer: any, extra: any = {}) => send(form([mince(2)], { customer: { name: 'Someone Else', email: 'else@example.com', phone: '082 555 1212', ...customer }, ...extra }));
+
+  it('cannot order by phone, however the number is typed, or by business name or address', async () => {
+    const before = orders();
+    for (const phone of ['+27 82 555 0100', '082 555 0100', '0825550100', '+27 (0)82 555 0100', '27825550100', '82 555 0100']) {
+      const r = await attempt({ phone });
+      expect(r.status, phone).toBe(403);
+      expect(r.body.error?.code ?? r.body.code).toBe('blocked');
+    }
+    expect((await attempt({ name: 'Sam' }, { invoice: { billing_name: 'Sam', company: 'Example Butchery', billing_email: 'a@b.co' } })).status).toBe(403);
+    expect((await attempt({}, { delivery_address: '1 Sample Road, Morningside, Sandton', invoice: undefined })).status).toBe(403);
+    expect((await attempt({ name: 'The Example Butchery (Pty) Ltd' })).status).toBe(403);
+    expect(orders()).toBe(before); // nothing was created
+    expect((db().prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'blocklist.attempt'").get() as any).n).toBeGreaterThanOrEqual(6);
+  });
+
+  it('the landline is blocked too, and a first name alone is not enough', async () => {
+    const { blockedEntry } = await import('../server/domain/blocklist');
+    expect(blockedEntry({ phone: '+27 (11) 555-0199' })).not.toBeNull();
+    expect(blockedEntry({ phone: '011 555 0199' })).not.toBeNull();
+    expect(blockedEntry({ name: 'Sam', phone: '082 111 2222' })).toBeNull();
+    const ok = await attempt({ name: 'Sam Mokoena', phone: '082 111 2222', email: 'sam.m@example.com' });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+  });
+
+  it('cannot get an order-history code or sign in, and nothing is emailed', async () => {
+    createOrder({ customer: { new: { name: 'Example Old', phone: '0825550100', email: 'blocked@example.org' } }, source: 'phone', status: 'confirmed', fulfilment_type: 'collection', items: [mince(1) as any] }, STAFF);
+    await flush();
+    outbox.length = 0;
+    const p = await pub().post('/api/public/account/code', { phone: '082 555 0100' });
+    const e = await pub().post('/api/public/account/code', { email: 'blocked@example.org' });
+    const other = await pub().post('/api/public/account/code', { email: 'nobody@example.com' });
+    await flush();
+    expect(p.status).toBe(200);
+    expect(e.body).toEqual(other.body); // same answer as for anyone we don't know
+    expect(outbox).toHaveLength(0);
+    expect((await pub().post('/api/public/account/verify', { email: 'blocked@example.org', code: '123456' })).status).toBe(400);
+  });
+
+  it('orders typed in by staff are flagged: needs a deliberate “create anyway”, is audited, and nobody else is affected', async () => {
+    const manager = await signedIn('manager');
+    const item = [{ product_id: productId('beef_mince_lean'), sale_option: '500g', qty: { kind: 'count', count: 1 } }];
+    const base = { source: 'phone', status: 'confirmed', fulfilment_type: 'collection', items: item };
+    // live warning
+    expect((await manager.post('/api/orders/block-check', { customer: { name: 'Anyone', phone: '0825550100' } })).body).toMatchObject({ blocked: true, label: 'Example Butchery' });
+    expect((await manager.post('/api/orders/block-check', { customer: { name: 'Anyone', phone: '0825550199' } })).body).toMatchObject({ blocked: false });
+    // blocked: refused until acknowledged
+    const before = orders();
+    const refused = await manager.post('/api/orders', { ...base, customer: { name: 'Anyone', phone: '082 555 0100', email: null } });
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.body)).toMatch(/blocked_customer/);
+    expect(orders()).toBe(before);
+    const chosen = await manager.post('/api/orders', { ...base, customer: { name: 'Anyone', phone: '082 555 0100', email: null }, acknowledge_blocked: true });
+    expect(chosen.status).toBe(200);
+    expect((db().prepare("SELECT COUNT(*) n FROM audit_log WHERE action = 'blocklist.override'").get() as any).n).toBe(1);
+    // an existing customer record that carries the blocked number is flagged too
+    const existing = createOrder({ customer: { new: { name: 'Old Record', phone: '0825550100', email: null } }, source: 'phone', status: 'confirmed', fulfilment_type: 'collection', items: item as any }, STAFF);
+    expect((await manager.post('/api/orders', { ...base, customer_id: existing.customer_id })).status).toBe(409);
+    // everyone else is untouched: similar names, same first name, same street name, nearby number
+    for (const c of [{ name: 'Sam Example', phone: '082 555 0101' }, { name: 'Example Foods', phone: '082 555 0102' }, { name: 'Sam Butchery', phone: '082 555 0103' }]) {
+      const r = await manager.post('/api/orders', { ...base, customer: { ...c, email: null }, client_ref: undefined });
+      expect(r.status, c.name).toBe(200);
+    }
+    expect((await manager.post('/api/orders', { ...base, customer: { name: 'Neighbour', phone: '082 555 0104', email: null }, fulfilment_type: 'delivery', delivery_address: '2 Sample Road, Town' })).status).toBe(200);
+  });
+
+  it('the list is in Settings and can be changed by an administrator (not by managers)', async () => {
+    const manager = await signedIn('admin');
+    expect((await (await signedIn('manager')).req('PUT', '/api/admin/settings/blocklist', { entries: [] })).status).toBe(403);
+    const s = (await manager.get('/api/admin/settings')).body.settings;
+    expect(s.blocklist.entries[0].phones).toContain('+27 82 555 0100');
+    const next = { entries: [...s.blocklist.entries, { id: 'blk_test', label: 'Test person', phones: ['083 000 1111'], emails: [], businesses: [], addresses: [], note: '', added_at: '2026-12-02T00:00:00.000Z' }] };
+    expect((await manager.req('PUT', '/api/admin/settings/blocklist', next)).status).toBe(200);
+    expect((await attempt({ phone: '083 000 1111' })).status).toBe(403);
+    expect((await manager.req('PUT', '/api/admin/settings/blocklist', { entries: s.blocklist.entries })).status).toBe(200);
+    expect((await attempt({ phone: '083 000 1111', name: 'Free Now', email: 'free@example.com' })).status).toBe(200);
+  });
+});
