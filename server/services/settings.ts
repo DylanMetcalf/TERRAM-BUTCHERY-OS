@@ -85,7 +85,7 @@ export interface BusinessSettings {
   /** Questions and answers on the FAQ page, in categories. Edited in Settings. */
   help: { faq: { q: string; a: string; category?: string }[] };
   /** Editable website text (About page). Only what the farm says about itself — nothing is invented. */
-  content: { aboutIntro: string; aboutSections: { title: string; body: string }[]; /** The “share the love” note: reuse our boxes for compost, share photos, tag us. */ communityNote: string };
+  content: { aboutIntro: string; aboutSections: { title: string; body: string }[]; /** The “share the love” note: reuse our boxes for compost, share photos, tag us. */ communityNote: string; /** A short news banner at the top of the home page (e.g. a new shop). Off until the farm writes it. */ announcement: { enabled: boolean; title: string; body: string }; /** The friendly “follow us / review us / share your photos” pop-up on the home page. */ socialPopup: boolean };
   /** Reorder reminders and feedback after an order is completed. */
   retention: { remindersEnabled: boolean; reminderDays: number; feedbackEnabled: boolean };
   /** Who is told what (customer emails are always the essential ones; these are optional extras). */
@@ -195,6 +195,8 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
       { title: 'How it works', body: 'You order online, we confirm your order, then cut, pack and weigh it. Once the final amount is known we send you a secure payment page, and we arrange delivery or collection with you.' },
       { title: 'Where we are', body: 'Our farmhouse shop serves the local town and the surrounding areas, including Hoedspruit Wildlife Estates.' },
     ],
+    announcement: { enabled: false, title: '', body: '' },
+    socialPopup: true,
     communityNote: 'We would love our customers to reuse our boxes for compost, and to share their photos with us: when your order arrives, or while you are braaiing or enjoying a meal. WhatsApp your photos to us with your social media handle if you would like to be tagged when we share them.',
   },
   stock: { seeded: false },

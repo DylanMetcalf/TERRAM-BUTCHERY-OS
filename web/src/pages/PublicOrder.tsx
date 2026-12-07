@@ -393,7 +393,7 @@ export default function PublicOrder() {
           )}
           <div className="mt-8 space-y-3">
             {done.returning && <GoogleReviewCard url={info.business.googleReviewUrl} name={info.business.name} lead={`Thanks for coming back to ${info.business.name}!`} />}
-            <CommunityCard note={info.content?.communityNote} phone={info.business.phone} name={info.business.name} reference={done.number} />
+            <CommunityCard note={info.content?.communityNote} phone={info.business.phone} name={info.business.name} reference={done.number} instagramUrl={info.business.instagramUrl} />
             <InstagramCard url={info.business.instagramUrl} name={info.business.name} />
             <DeviceOrders exclude={done.number} />
             <Link to={`/account${done.email ? `?email=${encodeURIComponent(done.email)}` : ''}`} className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-surface p-4 text-left hover:shadow-card">

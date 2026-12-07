@@ -132,7 +132,7 @@ export default function About() {
                 </div>
               </div>
             </section>
-            <CommunityCard note={info.content?.communityNote} phone={info.business.phone} name={name} />
+            <CommunityCard note={info.content?.communityNote} phone={info.business.phone} name={name} instagramUrl={info.business.instagramUrl} />
             {(info.business.googleReviewUrl || info.business.instagramUrl) && (
               <div className="grid items-start gap-4 sm:grid-cols-2">
                 <GoogleReviewCard url={info.business.googleReviewUrl} name={name} lead={`Ordered from ${name}? Tell others what you thought`} />
