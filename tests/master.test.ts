@@ -833,3 +833,21 @@ describe('blocked customers', () => {
     expect((await attempt({ phone: '083 000 1111', name: 'Free Now', email: 'free@example.com' })).status).toBe(200);
   });
 });
+
+describe('home page announcement and social pop-up settings', () => {
+  it('the announcement stays hidden until the farm writes and switches it on; the pop-up can be switched off', async () => {
+    const info = async () => (await pub().get('/api/public/info')).body.content;
+    expect(await info()).toMatchObject({ announcement: null, socialPopup: true });
+    const admin = await signedIn('admin');
+    const cur = (await admin.get('/api/admin/settings')).body.settings.content;
+    // on but no headline: still hidden
+    expect((await admin.req('PUT', '/api/admin/settings/content', { ...cur, announcement: { enabled: true, title: '', body: 'x' } })).status).toBe(200);
+    expect((await info()).announcement).toBeNull();
+    expect((await admin.req('PUT', '/api/admin/settings/content', { ...cur, announcement: { enabled: true, title: 'We are now open in Town', body: 'Visit our new shop.' }, socialPopup: false })).status).toBe(200);
+    expect(await info()).toMatchObject({ announcement: { title: 'We are now open in Town', body: 'Visit our new shop.' }, socialPopup: false });
+    expect((await admin.req('PUT', '/api/admin/settings/content', { ...cur, announcement: { enabled: false, title: 'We are now open in Town', body: '' } })).status).toBe(200);
+    expect((await info()).announcement).toBeNull();
+    const manager = await signedIn('manager');
+    expect((await manager.req('PUT', '/api/admin/settings/content', { ...cur })).status).toBe(403);
+  });
+});
