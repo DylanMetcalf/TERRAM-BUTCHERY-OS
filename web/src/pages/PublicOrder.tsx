@@ -430,9 +430,10 @@ export default function PublicOrder() {
   const invoiceOk = !inv.wanted || (inv.billing_name.trim().length >= 2 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inv.billing_email));
   const needsAddress = !chooses || s.fulfilment === 'delivery';
   const dateOk = !s.date || (s.date >= info.earliest_date && s.date <= addDays(info.today, 90) && allowedDays.includes(new Date(s.date + 'T00:00:00Z').getUTCDay()));
-  const whenOk = dateOk && (!needsAddress || (s.address.trim().length >= 8 && (s.instructions ?? '').trim().length >= 3));
+  const addressOk = s.address.trim().length >= 8;
+  const whenOk = dateOk && addressOk && (!needsAddress || (s.instructions ?? '').trim().length >= 3);
   const detailBlockers = [s.name.trim().length < 2 && 'your full name', !phoneOk && 'a valid mobile number', !emailOk && 'your email address', !invoiceOk && 'the invoice details'].filter(Boolean) as string[];
-  const whenBlockers = [needsAddress && s.address.trim().length < 8 && 'your full delivery address', needsAddress && (s.instructions ?? '').trim().length < 3 && 'delivery instructions', !dateOk && 'a valid preferred date (or choose “No preference”)'].filter(Boolean) as string[];
+  const whenBlockers = [!addressOk && (needsAddress ? 'your full delivery address' : 'your address'), needsAddress && (s.instructions ?? '').trim().length < 3 && 'delivery instructions', !dateOk && 'a valid preferred date (or choose “No preference”)'].filter(Boolean) as string[];
   const steps = ['Choose', 'Your details', chooses ? 'Collection or delivery' : 'Delivery', 'Check & send'];
   const quoteProblems = quote?.lines.filter((l) => !l.ok) ?? [];
   const productsTotal = quote?.total.estimate_cents ?? (local.length ? localTotal : null);
@@ -699,11 +700,11 @@ export default function PublicOrder() {
               <p className="mt-3 font-semibold">{deliveryFee != null ? `Delivery fee: ${formatMoney(deliveryFee, info.currency)}` : 'We’ll confirm the delivery fee with you.'}</p>
             </div>
           )}
+          <Field label={needsAddress ? 'Delivery address' : 'Your address'} hint={needsAddress ? 'Street address, estate or farm name and town.' : 'We ask for your address on every order, even when you collect. Street address, estate or farm name and town.'} className="mt-5" error={s.address.trim().length > 0 && s.address.trim().length < 8 ? 'Please enter your full address, including the area or town.' : undefined}>
+            <Textarea rows={3} value={s.address} onChange={(e) => set({ address: e.target.value })} autoComplete="street-address" />
+          </Field>
           {needsAddress && (
             <>
-              <Field label="Delivery address" hint="Street address, estate or farm name and town." className="mt-5" error={s.address.trim().length > 0 && s.address.trim().length < 8 ? 'Please enter your full address, including the area or town.' : undefined}>
-                <Textarea rows={3} value={s.address} onChange={(e) => set({ address: e.target.value })} autoComplete="street-address" />
-              </Field>
               <Field label="Delivery instructions" hint="Directions, gate code, or where to leave your order." className="mt-4">
                 <Textarea rows={2} value={s.instructions ?? ''} onChange={(e) => set({ instructions: e.target.value })} maxLength={800} placeholder="e.g. Gate code 1234, second house on the left" />
               </Field>
@@ -791,6 +792,7 @@ export default function PublicOrder() {
           <Card className="mt-3 space-y-1 p-4 text-[14.5px]">
             <div className="break-words"><b>{s.name}</b> · {validMobile(s.phone) ?? s.phone} · {s.email}</div>
             <div>{isDelivery ? `Delivery to ${s.address}` : 'Collection'}</div>
+            {!isDelivery && <div className="text-ink-2">Your address: {s.address}</div>}
             {isDelivery && s.instructions?.trim() && <div className="text-ink-2">Instructions: {s.instructions.trim()}</div>}
             {isDelivery && <div className="text-ink-2">{deliveryFee != null ? `Delivery fee ${formatMoney(deliveryFee, info.currency)}` : 'Delivery fee to be confirmed'}</div>}
             <div className="text-ink-2">{s.date ? `Preferred date: ${longDate(s.date)}` : 'No preferred date'}</div>

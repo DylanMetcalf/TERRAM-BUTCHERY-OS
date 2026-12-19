@@ -186,7 +186,9 @@ describe('customer order form', () => {
 
     const admin = await signedIn('admin');
     expect((await admin.req('PUT', '/api/admin/settings/fulfilment', { customerChooses: true })).status).toBe(200);
-    expect((await c.post('/api/public/orders', order('ref-mode-0003', { items: [eggs(30)], delivery_address: null }), ip)).status).toBe(200);
+    // Collecting still needs an address
+    expect((await c.post('/api/public/orders', order('ref-mode-0003', { items: [eggs(30)], fulfilment_type: 'collection', delivery_address: null }), ip)).status).toBe(400);
+    expect((await c.post('/api/public/orders', order('ref-mode-0004', { items: [eggs(30)], fulfilment_type: 'collection' }), ip)).status).toBe(200);
     expect((db().prepare("SELECT fulfilment_type FROM orders ORDER BY created_at DESC LIMIT 1").get() as any).fulfilment_type).toBe('collection');
     const info = await c.get('/api/public/info');
     expect(info.body.fulfilment.customerChooses).toBe(true);

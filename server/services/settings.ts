@@ -195,7 +195,7 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
       { title: 'How it works', body: 'You order online, we confirm your order, then cut, pack and weigh it. Once the final amount is known we send you a secure payment page, and we arrange delivery or collection with you.' },
       { title: 'Where we are', body: 'Our farmhouse shop serves the local town and the surrounding areas, including Hoedspruit Wildlife Estates.' },
     ],
-    announcement: { enabled: false, title: '', body: '' },
+    announcement: { enabled: true, title: 'We are now open in Dullstroom!', body: 'Come and visit our new shop.' },
     socialPopup: true,
     communityNote: 'We would love our customers to reuse our boxes for compost, and to share their photos with us: when your order arrives, or while you are braaiing or enjoying a meal. WhatsApp your photos to us with your social media handle if you would like to be tagged when we share them.',
   },

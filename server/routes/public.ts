@@ -201,7 +201,8 @@ r.post('/orders', rateLimit('public-order', 8, 10 * 60_000), async (c) => {
   }
   const phone = validMobile(input.customer.phone);
   if (!phone) throw badRequest('Please enter a valid mobile number, e.g. 082 123 4567.');
-  if (fulfilmentType !== 'collection' && (input.delivery_address?.trim().length ?? 0) < 8) throw badRequest('Please enter your full delivery address, including the area or town.');
+  // Every order needs an address (collection orders too), so we always know who and where the customer is
+  if ((input.delivery_address?.trim().length ?? 0) < 8) throw badRequest(fulfilmentType === 'collection' ? 'Please enter your address, including the area or town.' : 'Please enter your full delivery address, including the area or town.');
   if (fulfilmentType !== 'collection' && (input.delivery_instructions?.trim().length ?? 0) < 3) throw badRequest('Please add delivery instructions (e.g. directions, gate code or where to leave it).');
   const match = matchCustomer({ phone, email: input.customer.email || null });
   const customer = match.status === 'matched' ? { id: match.customer.id } : { new: { name: input.customer.name, phone: input.customer.phone, email: input.customer.email || null, address: input.delivery_address ?? null } };
@@ -226,7 +227,7 @@ r.post('/orders', rateLimit('public-order', 8, 10 * 60_000), async (c) => {
       delivery_address: fulfilmentType === 'collection' ? null : input.delivery_address ?? null,
       contact_phone: phone,
       delivery_notes: fulfilmentType === 'collection' ? null : input.delivery_instructions?.trim() || null,
-      notes: input.notes ?? null,
+      notes: [input.notes, fulfilmentType === 'collection' ? `Customer address: ${input.delivery_address!.trim()}` : null].filter(Boolean).join('\n') || null,
       idempotency_key: idemKey,
       message_ids: [messageId],
       created_summary: 'Submitted through the online order form',
@@ -236,6 +237,8 @@ r.post('/orders', rateLimit('public-order', 8, 10 * 60_000), async (c) => {
   db().prepare('UPDATE messages SET customer_id = ? WHERE id = ?').run(order.customer_id, messageId);
   // Reminders only with a clear yes; never taken away by ordering without ticking it
   if (input.marketing_consent) db().prepare('UPDATE customers SET marketing_consent = 1, marketing_consent_at = ? WHERE id = ?').run(now(), order.customer_id);
+  // Keep the address on the customer's profile if they didn't have one
+  db().prepare("UPDATE customers SET address = ? WHERE id = ? AND (address IS NULL OR TRIM(address) = '')").run(input.delivery_address!.trim(), order.customer_id);
   if (input.customer.email) db().prepare('UPDATE customers SET email = COALESCE(email, ?) WHERE id = ?').run(input.customer.email.toLowerCase(), order.customer_id);
   // Products are frozen. Delivery: the standard flat fee, stored on the order now (later fee changes never touch it)
   const std = standardDeliveryFeeCents();
