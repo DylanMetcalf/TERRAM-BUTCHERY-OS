@@ -93,7 +93,7 @@ describe('delivery fee', () => {
     const id = await placed();
     expect(requireOrder(id)).toMatchObject({ delivery_fee_cents: 15000, delivery_arrangement: 'standard', estimated_total_cents: 25000 + 15000 });
     updateSettings('fulfilment', { customerChooses: true }, null);
-    const col = await placed({ fulfilment_type: 'collection', delivery_address: null, delivery_instructions: null });
+    const col = await placed({ fulfilment_type: 'collection', delivery_instructions: null });
     expect(requireOrder(col)).toMatchObject({ delivery_fee_cents: 0, delivery_arrangement: 'collection' });
     updateSettings('fulfilment', { flatDeliveryFeeCents: 20000 }, null);
     expect(requireOrder(id).delivery_fee_cents).toBe(15000); // not retroactive
@@ -707,8 +707,9 @@ describe('email is the main channel, WhatsApp is for delivery', () => {
   });
 
   it('a collection order’s confirmation does not mention delivery days', async () => {
-    const r = await send(form([mince(1)], { fulfilment_type: 'collection', delivery_address: null, delivery_instructions: null, client_ref: `col-${Date.now()}` }));
-    if (r.status !== 200) return; // the form may be in address-only mode in this build
+    expect((await (await signedIn('admin')).req('PUT', '/api/admin/settings/fulfilment', { customerChooses: true })).status).toBe(200);
+    const r = await send(form([mince(1)], { fulfilment_type: 'collection', delivery_address: '5 Collection Road, Hoedspruit', delivery_instructions: null, client_ref: `col-${Date.now()}` }));
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
     await flush();
     const got = mail(/received your/i).filter((m) => (m.to ?? []).includes('naledi@example.com')).pop();
     expect(got?.text ?? '').not.toMatch(/Monday or Tuesday/);
@@ -831,5 +832,55 @@ describe('blocked customers', () => {
     expect((await attempt({ phone: '083 000 1111' })).status).toBe(403);
     expect((await manager.req('PUT', '/api/admin/settings/blocklist', { entries: s.blocklist.entries })).status).toBe(200);
     expect((await attempt({ phone: '083 000 1111', name: 'Free Now', email: 'free@example.com' })).status).toBe(200);
+  });
+});
+
+describe('home page announcement and social pop-up settings', () => {
+  it('the news banner says the Dullstroom shop is open, can be switched off or reworded, and is hidden without a headline; the pop-up can be switched off', async () => {
+    const info = async () => (await pub().get('/api/public/info')).body.content;
+    expect(await info()).toMatchObject({ announcement: { title: 'We are now open in Dullstroom!' }, socialPopup: true });
+    const admin = await signedIn('admin');
+    const cur = (await admin.get('/api/admin/settings')).body.settings.content;
+    // on but no headline: still hidden
+    expect((await admin.req('PUT', '/api/admin/settings/content', { ...cur, announcement: { enabled: true, title: '', body: 'x' } })).status).toBe(200);
+    expect((await info()).announcement).toBeNull();
+    expect((await admin.req('PUT', '/api/admin/settings/content', { ...cur, announcement: { enabled: true, title: 'We are now open in Town', body: 'Visit our new shop.' }, socialPopup: false })).status).toBe(200);
+    expect(await info()).toMatchObject({ announcement: { title: 'We are now open in Town', body: 'Visit our new shop.' }, socialPopup: false });
+    expect((await admin.req('PUT', '/api/admin/settings/content', { ...cur, announcement: { enabled: false, title: 'We are now open in Town', body: '' } })).status).toBe(200);
+    expect((await info()).announcement).toBeNull();
+    const manager = await signedIn('manager');
+    expect((await manager.req('PUT', '/api/admin/settings/content', { ...cur })).status).toBe(403);
+  });
+});
+
+describe('every online order needs an address', () => {
+  const mk = (extra: any) => send(form([mince(1)], { client_ref: `addr-${Date.now()}-${++ref}`, ...extra }));
+  it('is refused without an address, whether collecting or delivering, and with a too-short one', async () => {
+    expect((await (await signedIn('admin')).req('PUT', '/api/admin/settings/fulfilment', { customerChooses: true })).status).toBe(200);
+    const before = (db().prepare('SELECT COUNT(*) n FROM orders').get() as any).n;
+    for (const extra of [
+      { fulfilment_type: 'collection', delivery_address: null, delivery_instructions: null },
+      { fulfilment_type: 'collection', delivery_address: '', delivery_instructions: null },
+      { fulfilment_type: 'collection', delivery_address: 'Town', delivery_instructions: null },
+      { fulfilment_type: 'delivery', delivery_address: null },
+      { fulfilment_type: 'delivery', delivery_address: '   ' },
+    ]) {
+      const r = await mk(extra);
+      expect(r.status, JSON.stringify(extra)).toBe(400);
+      expect(JSON.stringify(r.body)).toMatch(/address/i);
+    }
+    expect((db().prepare('SELECT COUNT(*) n FROM orders').get() as any).n).toBe(before);
+  });
+
+  it('a collection order with an address is accepted: delivery fields stay empty but the address is kept on the order notes and the customer', async () => {
+    expect((await (await signedIn('admin')).req('PUT', '/api/admin/settings/fulfilment', { customerChooses: true })).status).toBe(200);
+    const r = await mk({ fulfilment_type: 'collection', delivery_address: '14 Marula Lane, Hoedspruit', delivery_instructions: null, customer: { name: 'Collect Carl', phone: '083 555 0147', email: 'carl@example.com' } });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const o = requireOrder(orderFromToken(tokenPath(r.body.order_url))!);
+    expect(o.fulfilment_type).toBe('collection');
+    expect(o.delivery_address).toBeNull();
+    expect(o.delivery_fee_cents ?? 0).toBe(0);
+    expect(o.notes).toMatch(/Customer address: 14 Marula Lane, Hoedspruit/);
+    expect(db().prepare('SELECT address FROM customers WHERE id = ?').get(o.customer_id)).toMatchObject({ address: '14 Marula Lane, Hoedspruit' });
   });
 });

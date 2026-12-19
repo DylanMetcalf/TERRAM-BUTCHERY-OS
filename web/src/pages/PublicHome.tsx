@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Beef, CalendarCheck, ListChecks, MapPin, Carrot, CreditCard, Egg, ExternalLink, MessageCircle, PackageCheck, Scale, ShoppingBag, Snowflake, Star, Truck, UtensilsCrossed } from 'lucide-react';
+import { ArrowRight, Beef, CalendarCheck, ListChecks, MapPin, Carrot, CreditCard, Egg, ExternalLink, MessageCircle, PackageCheck, Scale, ShoppingBag, Snowflake, Star, Store, Truck, UtensilsCrossed } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BackToTop } from '../components/BackToTop';
 import { SiteFooter, SiteHeader, usePublicInfo } from '../components/SiteChrome';
-import { InstagramCard, ReviewBubble } from '../components/Social';
+import { InstagramCard, ReviewBubble, SocialPopup } from '../components/Social';
 import { api } from '../lib/api';
 import { formatMoney } from '../lib/format';
 import { paras } from '../lib/story';
@@ -76,6 +76,16 @@ export default function PublicHome() {
   return (
     <div className="min-h-dvh bg-bg">
       <SiteHeader />
+
+      {/* News from the farm (Settings → About page → Announcement); only shown once the farm has written it */}
+      {info?.content?.announcement && (
+        <div className="border-b border-brand/20 bg-brand-soft text-brand-soft-ink" role="note">
+          <div className="mx-auto flex max-w-5xl items-start gap-3 px-5 py-3 sm:items-center sm:px-8">
+            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-brand text-brand-ink sm:mt-0"><Store className="size-4" /></span>
+            <p className="min-w-0 text-[15px] leading-snug"><b>{info.content.announcement.title}</b>{info.content.announcement.body ? <span className="text-brand-soft-ink/85"> {info.content.announcement.body}</span> : null}</p>
+          </div>
+        </div>
+      )}
 
       {/* Hero */}
       <section className="bg-charcoal text-white">
@@ -255,6 +265,7 @@ export default function PublicHome() {
 
       <BackToTop />
       <ReviewBubble url={info?.business.googleReviewUrl} name={name} />
+      {info?.content?.socialPopup !== false && <SocialPopup instagramUrl={info?.business.instagramUrl} reviewUrl={info?.business.googleReviewUrl} name={name} />}
       <SiteFooter />
     </div>
   );

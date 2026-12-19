@@ -205,7 +205,7 @@ export default function CustomerOrderPage() {
 
         {o.status === 'completed' && <GoogleReviewCard url={o.social?.review} name={o.contact.name} lead={`Thank you for supporting ${o.contact.name}!`} />}
         {o.feedback && <Feedback o={o} token={token} onDone={setOrder} />}
-        <CommunityCard note={o.notes?.community} phone={o.contact.phone} name={o.contact.name} reference={o.order_number} />
+        <CommunityCard note={o.notes?.community} phone={o.contact.phone} name={o.contact.name} reference={o.order_number} instagramUrl={o.social?.instagram} />
         <InstagramCard url={o.social?.instagram} name={o.contact.name} />
 
         <div className="flex flex-wrap gap-2">

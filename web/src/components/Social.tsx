@@ -1,5 +1,5 @@
 import { Camera, ChevronRight, ExternalLink, MessageCircle, Recycle, Star, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { deviceOrders } from '../lib/customer';
 import { normalisePhone } from '../../../shared/text';
@@ -35,7 +35,8 @@ export function InstagramCard({ url, name }: { url: string | null | undefined; n
  * WhatsApp, with a social handle if they'd like to be tagged. The text is the farm's own (Settings → About page).
  * The prefilled WhatsApp message carries the customer's own permission to share.
  */
-export function CommunityCard({ note, phone, name, reference }: { note: string | null | undefined; phone: string | null | undefined; name: string; reference?: number | null }) {
+export function CommunityCard({ note, phone, name, reference, instagramUrl }: { note: string | null | undefined; phone: string | null | undefined; name: string; reference?: number | null; instagramUrl?: string | null }) {
+  const handle = instagramHandle(instagramUrl);
   if (!note) return null;
   const wa = (normalisePhone(phone) ?? '').replace(/\D/g, '');
   const text = `Hi ${name}! Here's a photo${reference ? ` from my order #${reference}` : ''}. I'm happy for you to share it on social media. My handle, if you'd like to tag me: @`;
@@ -43,11 +44,100 @@ export function CommunityCard({ note, phone, name, reference }: { note: string |
     <div className="rounded-2xl border border-brand/25 bg-brand-soft p-4 text-left text-brand-soft-ink">
       <div className="flex items-center gap-2 font-semibold"><span className="flex size-9 items-center justify-center rounded-xl bg-brand text-brand-ink"><Recycle className="size-5" /></span>Share the love</div>
       <p className="mt-2 whitespace-pre-line text-[14.5px] leading-relaxed">{note}</p>
+      {handle && instagramUrl && (
+        <p className="mt-2 text-[14.5px] leading-relaxed">Tag <a href={instagramUrl} target="_blank" rel="noreferrer" className="font-semibold underline">@{handle}</a> in a post or story, or send us a DM on Instagram, and we’ll gladly repost it.</p>
+      )}
       {wa.length >= 9 && (
         <a href={`https://wa.me/${wa}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer" className="mt-3 inline-flex h-11 items-center gap-2 rounded-xl bg-brand px-4 text-[15px] font-semibold text-brand-ink transition hover:bg-brand-hover">
           <Camera className="size-4" /> Send us a photo on WhatsApp <MessageCircle className="size-4" />
         </a>
       )}
+    </div>
+  );
+}
+
+/** "https://www.instagram.com/terramfarm/" → "terramfarm" (null if the link isn't a profile link). */
+export function instagramHandle(url: string | null | undefined): string | null {
+  const m = (url ?? '').match(/instagram\.com\/([A-Za-z0-9._]{1,30})\/?(?:[?#].*)?$/);
+  return m && !['p', 'reel', 'explore', 'stories'].includes(m[1].toLowerCase()) ? m[1] : null;
+}
+
+const POPUP_KEY = 'terram:social-popup';
+
+/**
+ * A friendly pop-up on the home page: follow us on Instagram, leave a Google review, share your photos and
+ * tag us (or DM us) so the farm can repost. Rounded, in the brand colours, easy to close (button, Esc or a
+ * tap outside), shown once every three weeks and never on order or payment pages.
+ */
+export function SocialPopup({ instagramUrl, reviewUrl, name }: { instagramUrl?: string | null; reviewUrl?: string | null; name: string }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const has = !!(instagramUrl || reviewUrl);
+  useEffect(() => {
+    if (!has) return;
+    try {
+      const t = Number(localStorage.getItem(POPUP_KEY) ?? 0);
+      if (t && Date.now() - t < 21 * 86400_000) return;
+    } catch {
+      /* private mode: show it */
+    }
+    const timer = setTimeout(() => setOpen(true), 9000);
+    return () => clearTimeout(timer);
+  }, [has]);
+  const close = () => {
+    setOpen(false);
+    try {
+      localStorage.setItem(POPUP_KEY, String(Date.now()));
+    } catch {
+      /* ignore */
+    }
+  };
+  useEffect(() => {
+    if (!open) return;
+    const prev = document.activeElement as HTMLElement | null;
+    box.current?.focus();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    document.addEventListener('keydown', key);
+    return () => {
+      document.removeEventListener('keydown', key);
+      prev?.focus?.();
+    };
+  }, [open]);
+  if (!open) return null;
+  const handle = instagramHandle(instagramUrl);
+  return (
+    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-charcoal/60 p-4 backdrop-blur-[2px] sm:items-center print:hidden" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="social-popup-title" className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md animate-rise overflow-y-auto rounded-3xl bg-surface shadow-float outline-none">
+        <button type="button" onClick={close} className="absolute right-3 top-3 flex size-10 items-center justify-center rounded-full bg-white/80 text-ink-2 hover:bg-white hover:text-ink" aria-label="Close">
+          <X className="size-5" />
+        </button>
+        <div className="rounded-t-3xl bg-brand-soft px-6 pb-5 pt-7 text-brand-soft-ink">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-[linear-gradient(135deg,#f58529,#dd2a7b_50%,#8134af)] text-white"><InstagramMark className="size-7" /></span>
+          <h2 id="social-popup-title" className="mt-4 font-display text-[24px] font-bold leading-tight">{instagramUrl ? 'Do you follow us on Instagram?' : `Enjoyed ${name}?`}</h2>
+          <p className="mt-2 text-[15px] leading-relaxed">{instagramUrl ? 'Come and see life on the farm, new stock and what’s coming next. Not following yet? Pop over and say hello.' : 'A quick Google review helps other families find a local farm they can trust.'}</p>
+        </div>
+        <div className="space-y-4 px-6 pb-6 pt-5">
+          {instagramUrl && (
+            <a href={instagramUrl} target="_blank" rel="noreferrer" onClick={close} className="flex h-12 items-center justify-center gap-2 rounded-xl bg-brand text-[16px] font-semibold text-brand-ink transition hover:bg-brand-hover">
+              Follow us on Instagram <ExternalLink className="size-4" />
+            </a>
+          )}
+          {instagramUrl && (
+            <div className="rounded-2xl bg-surface-2 p-4 text-[14px] leading-relaxed text-ink-2">
+              <div className="flex items-center gap-2 font-semibold text-ink"><Camera className="size-4" /> Share your photos with us</div>
+              <p className="mt-1">Enjoying your order, or braaiing with it? Tag {handle ? <b>@{handle}</b> : 'us'} in a post or story, or send us a DM. We’ll gladly repost it on our page.</p>
+            </div>
+          )}
+          {reviewUrl && (
+            <a href={reviewUrl} target="_blank" rel="noreferrer" onClick={close} className="flex h-12 items-center justify-center gap-2 rounded-xl border-2 border-ochre/40 bg-ochre-soft/40 text-[15px] font-semibold text-ink transition hover:bg-ochre-soft">
+              <span className="flex items-center gap-0.5 text-ochre" aria-hidden>{[0, 1, 2, 3, 4].map((i) => <Star key={i} className="size-3.5 fill-current" />)}</span> Leave a Google review
+            </a>
+          )}
+          <button type="button" onClick={close} className="h-11 w-full rounded-xl text-[15px] font-semibold text-ink-3 hover:bg-sunken hover:text-ink">Maybe later</button>
+        </div>
+      </div>
     </div>
   );
 }

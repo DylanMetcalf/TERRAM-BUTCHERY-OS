@@ -172,3 +172,10 @@ How the details are protected:
 - **Phones**: `normalisePhone` accepts `+27 (0) 82…`, `+270…`, `270…` and bare 9-digit mobiles. Public-form errors are plain words.
 - **Layout**: the phone bottom bars use `--nav-h` (menu height + home-indicator inset), so the New order / Import buttons are never hidden behind the menu. Public Continue/Send buttons are always tappable and explain what is missing.
 - **Back arrow** in the public header on every page except Home.
+
+## Blocked customers, home-page news and social pop-up
+
+- **Blocked customers** (Settings → Blocked customers, admin only; `server/domain/blocklist.ts`): matches on a phone (last 9 digits), email, business name or street address. Blocked people can't place orders, get history codes or sign in; staff typing in an order see a red warning and must tick "Create the order anyway" (audited). Entries live in the database, never in code. A first name alone never matches.
+- **News banner** (Settings → About page → news banner): a short announcement at the top of the home page, hidden until switched on with a headline. Use it for the new shop; only say what is true.
+- **Social pop-up** (same screen, on by default): once every three weeks per visitor on the home page, 9 seconds in. Follow on Instagram, share photos (tag the handle or DM, taken from the Instagram link), Google review. Closes with the ✕, Esc, a tap outside or "Maybe later". The "Share the love" card also names the Instagram handle.
+- Dependencies were updated within their ranges to clear four audit warnings (hono, @hono/node-server, nodemailer, zod).

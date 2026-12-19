@@ -682,7 +682,7 @@ function HelpSettings({ s }: { s: any }) {
 
 /** The About Us page and home-page intro: the farm's own words. Avoid claims you can't back up. */
 function WebsiteSettings({ s }: { s: any }) {
-  const [c, setC] = useState<{ aboutIntro: string; aboutSections: { title: string; body: string }[]; communityNote?: string }>(s.content ?? { aboutIntro: '', aboutSections: [] });
+  const [c, setC] = useState<{ aboutIntro: string; aboutSections: { title: string; body: string }[]; communityNote?: string; announcement?: { enabled: boolean; title: string; body: string }; socialPopup?: boolean }>(s.content ?? { aboutIntro: '', aboutSections: [] });
   const save = useSave('content');
   return (
     <Panel title="About page" footer={<Button variant="primary" loading={save.isPending} onClick={() => save.mutate(c)}>Save</Button>}>
@@ -700,6 +700,12 @@ function WebsiteSettings({ s }: { s: any }) {
         ))}
       </div>
       {c.aboutSections.length < 8 && <Button type="button" icon={<Plus className="size-4" />} onClick={() => setC({ ...c, aboutSections: [...c.aboutSections, { title: '', body: '' }] })}>Add a section</Button>}
+      <Card className="space-y-3 p-3">
+        <Switch checked={!!c.announcement?.enabled} onChange={(x) => setC({ ...c, announcement: { enabled: x, title: c.announcement?.title ?? '', body: c.announcement?.body ?? '' } })} label="Show a news banner on the home page" description="A short announcement at the very top, e.g. a new shop opening. It only shows while this is on and the headline is filled in." />
+        <Field label="Headline"><Input value={c.announcement?.title ?? ''} maxLength={120} onChange={(e) => setC({ ...c, announcement: { enabled: !!c.announcement?.enabled, title: e.target.value, body: c.announcement?.body ?? '' } })} placeholder="e.g. We’re now open in …" /></Field>
+        <Field label="Details" hint="Where, when and how to find you. Only say what is true."><Textarea rows={2} value={c.announcement?.body ?? ''} maxLength={600} onChange={(e) => setC({ ...c, announcement: { enabled: !!c.announcement?.enabled, title: c.announcement?.title ?? '', body: e.target.value } })} /></Field>
+      </Card>
+      <Switch checked={c.socialPopup !== false} onChange={(x) => setC({ ...c, socialPopup: x })} label="Show the “follow us on Instagram” pop-up" description="A friendly, easy-to-close pop-up on the home page (once every three weeks per visitor) asking people to follow you, leave a Google review and share photos. Uses the Instagram and Google review links in Business settings." />
       <Field label="“Share the love” note" hint="Shown on the order confirmation, the customer’s order page, About and FAQs, with a button that opens WhatsApp so they can send photos. Leave empty to hide it."><Textarea rows={4} value={c.communityNote ?? ''} onChange={(e) => setC({ ...c, communityNote: e.target.value })} /></Field>
     </Panel>
   );
