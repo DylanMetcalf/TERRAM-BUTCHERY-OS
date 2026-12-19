@@ -94,6 +94,8 @@ export interface BusinessSettings {
   stock: { seeded: boolean };
   customerForm: { enabled: boolean; intro: string; confirmationMessage: string; showPrices: boolean; terms: string; /** Shown when choosing a date. */ noticeNote: string; /** Who gets an email for every online order. */ notifyEmails: string[]; /** Email the customer a copy of their order when they give an address. */ emailCustomer: boolean; /** Tells customers that order updates come by email and delivery is arranged on WhatsApp. */ emailNote: string };
   /** Brand kit: logo (data URL), generated square app icons, and the main brand colour. */
+  /** The product pop-up (see domain/showcase.ts). Off until the farm sets one up. */
+  showcase: { enabled: boolean; product_id: string | null; sale_option: string | null; badge: string; headline: string; blurb: string; image: string | null; starts: string | null; ends: string | null; surfaces: { home: boolean; order: boolean }; version: number };
   /** People who may not order or sign in on the website (see domain/blocklist.ts). */
   blocklist: { entries: { id: string; label: string; phones: string[]; emails: string[]; businesses: string[]; addresses: string[]; note: string; added_at: string }[] };
   brand: { logo: string | null; icon192: string | null; icon512: string | null; primary: string; showName: boolean; version: number };
@@ -217,6 +219,7 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
       'A delivery fee may apply depending on distance; we’ll confirm it with you.',
     ].join('\n'),
   },
+  showcase: { enabled: false, product_id: null, sale_option: null, badge: 'Product of the week', headline: '', blurb: '', image: null, starts: null, ends: null, surfaces: { home: true, order: true }, version: 0 },
   // Empty by default: blocked people are entered in Settings → Blocked customers (kept in the database, not in the code)
   blocklist: { entries: [] },
   brand: { logo: null, icon192: null, icon512: null, primary: DEFAULT_BRAND_COLOUR, showName: true, version: 0 },

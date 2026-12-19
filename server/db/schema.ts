@@ -762,4 +762,27 @@ CREATE TABLE order_drafts (
 CREATE INDEX idx_order_drafts_expiry ON order_drafts(expires_at);
 `,
   },
+  {
+    id: 11,
+    name: 'site_visit_counts',
+    sql: `
+-- Privacy-friendly visit counting: one row per (day, anonymous visitor). The visitor key is a keyed hash of
+-- address + browser that changes every day, so nobody can be followed across days and nothing personal is kept.
+CREATE TABLE site_visits (
+  day TEXT NOT NULL,
+  visitor TEXT NOT NULL,
+  pages INTEGER NOT NULL DEFAULT 1,
+  saw_order INTEGER NOT NULL DEFAULT 0,
+  started INTEGER NOT NULL DEFAULT 0,
+  first_seen TEXT NOT NULL,
+  PRIMARY KEY (day, visitor)
+);
+CREATE TABLE site_page_hits (
+  day TEXT NOT NULL,
+  page TEXT NOT NULL,
+  hits INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, page)
+);
+`,
+  },
 ];

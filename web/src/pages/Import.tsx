@@ -20,6 +20,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ItemEditor } from '../components/ItemEditor';
 import { CustomerPicker } from '../components/pickers';
@@ -295,7 +296,7 @@ function Review({ batchId }: { batchId: string }) {
         {!shown.length && <EmptyState title="Nothing here" icon={<Check className="size-6" />}>Choose another filter above.</EmptyState>}
       </div>
 
-      {!committed && (
+      {!committed && createPortal(
         <div className="fixed inset-x-0 bottom-[var(--nav-h)] z-20 border-t border-line bg-surface/95 backdrop-blur lg:bottom-0 lg:left-[256px]">
           <div className="mx-auto flex max-w-[1280px] flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:px-6 lg:px-8">
             <p className="flex-1 text-[14px] text-ink-2">
@@ -311,7 +312,7 @@ function Review({ batchId }: { batchId: string }) {
             </div>
           </div>
         </div>
-      )}
+      , document.body)}
     </div>
   );
 }

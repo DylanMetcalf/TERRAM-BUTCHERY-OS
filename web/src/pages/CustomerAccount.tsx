@@ -8,12 +8,14 @@ import { Button, Card, Field, Input, Spinner, Switch } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { dateTime, formatMoney } from '../lib/format';
 import { validMobile } from '../../../shared/text';
+import { useTrackPage } from '../lib/track';
 
 /**
  * Order history without a password: the customer types their email, we send a 6-digit code,
  * and the code opens a session on this device. No account has to be created to order.
  */
 export default function CustomerAccount() {
+  useTrackPage('account');
   const qc = useQueryClient();
   const [params, setParams] = useSearchParams();
   const linkToken = params.get('k');

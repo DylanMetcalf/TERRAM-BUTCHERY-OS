@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client, freshDb, productId, signedIn, STAFF } from './helpers';
 import { buildApp } from '../server/app';
-import { db } from '../server/db/db';
+import { db, now } from '../server/db/db';
 import { outbox, memoryFail } from '../server/services/email';
 import { processOutbox } from '../server/services/notify';
 import { updateSettings } from '../server/services/settings';
@@ -882,5 +882,168 @@ describe('every online order needs an address', () => {
     expect(o.delivery_fee_cents ?? 0).toBe(0);
     expect(o.notes).toMatch(/Customer address: 14 Marula Lane, Hoedspruit/);
     expect(db().prepare('SELECT address FROM customers WHERE id = ?').get(o.customer_id)).toMatchObject({ address: '14 Marula Lane, Hoedspruit' });
+  });
+});
+
+describe('customers are never emailed twice, or about old orders', () => {
+  const ready = (cust = { name: 'Dup Check', email: 'dup@example.com', phone: '0825550777' }) => {
+    const o = createOrder({ customer: { new: cust }, source: 'phone', status: 'confirmed', customer_email: cust.email, fulfilment_type: 'collection', items: [mince(1) as any] }, STAFF);
+    return o.id;
+  };
+  const count = (orderId: string, kind: string) => (db().prepare("SELECT COUNT(*) n FROM notifications WHERE order_id = ? AND kind = ? AND audience = 'customer'").get(orderId, kind) as any).n as number;
+  const toReady = (id: string) => {
+    for (const st of ['cutting', 'cut', 'packing', 'packed'] as const) transition(id, st, STAFF, 'manager');
+    db().prepare('UPDATE orders SET finalized_at = ? WHERE id = ?').run(now(), id); // weighed and finalized, so it can be released
+    transition(id, 'ready', STAFF, 'manager', { system: true });
+  };
+  const toCompleted = (id: string) => {
+    toReady(id);
+    transition(id, 'completed', STAFF, 'manager');
+  };
+
+  it('an old order tidied up as completed sends nothing, and no reorder reminder follows', async () => {
+    const id = ready({ name: 'Old Customer', email: 'old@example.com', phone: '0825550778' });
+    db().prepare('UPDATE orders SET created_at = ? WHERE id = ?').run(new Date(Date.now() - 120 * 86400_000).toISOString(), id);
+    db().prepare('UPDATE customers SET marketing_consent = 1 WHERE id = (SELECT customer_id FROM orders WHERE id = ?)').run(id);
+    await flush(); // the confirmation from when it was created goes out first
+    outbox.length = 0;
+    toCompleted(id);
+    await flush();
+    expect(count(id, 'order_completed')).toBe(0);
+    expect(count(id, 'order_ready')).toBe(0);
+    expect(db().prepare("SELECT COUNT(*) n FROM order_events WHERE order_id = ? AND type = 'email_suppressed'").get(id)).toMatchObject({ n: expect.any(Number) });
+    expect((db().prepare("SELECT COUNT(*) n FROM order_events WHERE order_id = ? AND type = 'email_suppressed'").get(id) as any).n).toBeGreaterThanOrEqual(2);
+    // two weeks later the "reorder" reminder would normally fire: it must not for a clean-up
+    const { runReorderReminders } = await import('../server/domain/retention');
+    expect(runReorderReminders(new Date(Date.now() + 15 * 86400_000)).sent).toBe(0);
+    expect(count(id, 'reorder_reminder')).toBe(0);
+    expect(outbox.filter((m) => (m.to ?? []).includes('old@example.com'))).toHaveLength(0);
+  });
+
+  it('a recent order is emailed once per status, even if it is moved back and forth', async () => {
+    const id = ready();
+    toReady(id);
+    transition(id, 'completed', STAFF, 'manager');
+    transition(id, 'ready', STAFF, 'manager'); // reopened by mistake
+    transition(id, 'completed', STAFF, 'manager');
+    await flush();
+    expect(count(id, 'order_completed')).toBe(1);
+    expect(count(id, 'order_ready')).toBe(1);
+  });
+
+  it('an email interrupted by a restart is never re-sent by itself', async () => {
+    const id = ready();
+    const stale = new Date(Date.now() - 30 * 60_000).toISOString();
+    db().prepare("INSERT INTO notifications (id, channel, audience, kind, title, body, html, subject, recipient, order_id, status, attempts, next_attempt_at, event_key, category, created_at, updated_at) VALUES ('no_stuck','email','customer','order_confirmed','x','body','<p>x</p>','Stuck one','dup@example.com',?,'queued',0,?,'test:stuck','transactional',?,?)").run(id, stale, stale, stale);
+    outbox.length = 0;
+    await processOutbox();
+    expect(outbox.filter((m) => m.subject === 'Stuck one')).toHaveLength(0);
+    expect(db().prepare("SELECT status, error FROM notifications WHERE id = 'no_stuck'").get()).toMatchObject({ status: 'failed', error: expect.stringMatching(/restarted/) });
+  });
+
+  it('the email check shows repeats and emails about old orders, and is clean for normal use', async () => {
+    const admin = await signedIn('admin');
+    const clean = (await admin.get('/api/admin/email-audit')).body;
+    expect(clean.repeats).toHaveLength(0);
+    const id = ready();
+    for (const k of ['a', 'b']) db().prepare("INSERT INTO notifications (id, channel, audience, kind, title, body, html, subject, recipient, order_id, status, event_key, category, created_at, updated_at) VALUES (?, 'email','customer','order_ready','x','b','<p>x</p>','Ready','dup@example.com',?,'sent',?,'transactional',?,?)").run(`no_${k}`, id, `test:${k}`, now(), now());
+    const bad = (await admin.get('/api/admin/email-audit')).body;
+    expect(bad.repeats[0]).toMatchObject({ kind: 'order_ready', times: 2, recipient: 'dup@example.com' });
+    expect((await (await signedIn('staff')).get('/api/admin/email-audit')).status).toBe(403);
+  });
+});
+
+describe('product showcase', () => {
+  const putShowcase = async (extra: any = {}) => {
+    const admin = await signedIn('admin');
+    const mince = productId('beef_mince_lean');
+    return { admin, mince, res: await admin.req('PUT', '/api/admin/settings/showcase', { enabled: true, product_id: mince, sale_option: '500g', badge: 'Product of the week', headline: 'Lean mince, the family favourite', blurb: 'Great for bolognese.', image: null, starts: null, ends: null, surfaces: { home: true, order: true }, ...extra }) };
+  };
+  const live = async () => { (await import('../server/domain/products')).invalidateProducts(); return (await pub().get('/api/public/info')).body.showcase; };
+
+  it('is off by default and shows the chosen product with its live price point once switched on', async () => {
+    expect(await live()).toBeNull();
+    const { res, mince } = await putShowcase();
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(await live()).toMatchObject({ id: mince, headline: 'Lean mince, the family favourite', badge: 'Product of the week', option: '500g', price: { cents: 6250, label: expect.stringMatching(/500/) } });
+    // the price follows the product list, never a copy
+    db().prepare('UPDATE products SET price_cents = 14000 WHERE id = ?').run(mince);
+    expect((await live()).price.cents).toBe(7000);
+  });
+
+  it('respects its dates, the off switch, and products that can no longer be ordered', async () => {
+    const t = today();
+    await putShowcase({ starts: addDays(t, 2), ends: addDays(t, 5) });
+    expect(await live()).toBeNull(); // not started
+    const { mince } = await putShowcase({ starts: addDays(t, -5), ends: addDays(t, -1) });
+    expect(await live()).toBeNull(); // finished
+    await putShowcase({ starts: addDays(t, -1), ends: addDays(t, 1) });
+    expect(await live()).not.toBeNull();
+    db().prepare('UPDATE products SET active = 0 WHERE id = ?').run(mince);
+    expect(await live()).toBeNull(); // out of stock: never advertised
+    db().prepare('UPDATE products SET active = 1 WHERE id = ?').run(mince);
+    await putShowcase({ enabled: false });
+    expect(await live()).toBeNull();
+  });
+
+  it('rejects bad dates and images, and only an administrator can set it', async () => {
+    expect((await putShowcase({ starts: '2026-12-10', ends: '2026-12-01' })).res.status).toBe(400);
+    expect((await putShowcase({ image: 'data:image/svg+xml;base64,PHN2Zy8+' })).res.status).toBe(400);
+    expect((await putShowcase({ image: 'data:image/png;base64,iVBORw0KGgo=' })).res.status).toBe(200);
+    const manager = await signedIn('manager');
+    expect((await manager.req('PUT', '/api/admin/settings/showcase', { enabled: true })).status).toBe(403);
+  });
+});
+
+describe('website visits and sales to date', () => {
+  const hit = (body: any, ua = 'Mozilla/5.0 (iPhone) Safari', ipx = '198.51.100.9', extra: Record<string, string> = {}) =>
+    pub().req('POST', '/api/public/hit', body, { 'user-agent': ua, 'x-forwarded-for': ipx, ...extra });
+
+  it('counts each visitor once a day without keeping anything personal, and ignores bots and Do-Not-Track', async () => {
+    expect((await hit({ page: 'home' })).status).toBe(204);
+    expect((await hit({ page: 'order' })).status).toBe(204);
+    expect((await hit({ page: 'order', started: true })).status).toBe(204);
+    await hit({ page: 'home' }, 'Mozilla/5.0 (Android) Chrome', '198.51.100.10');
+    await hit({ page: 'home' }, 'Googlebot/2.1');
+    await hit({ page: 'home' }, 'Mozilla/5.0 (iPhone) Safari', '198.51.100.11', { dnt: '1' });
+    expect((await hit({ page: 'nonsense' })).status).toBe(400);
+    const rows = db().prepare('SELECT * FROM site_visits').all() as any[];
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.started === 1)).toMatchObject({ saw_order: 1, pages: 2 });
+    expect(JSON.stringify(rows)).not.toMatch(/198\.51\.100|iPhone|Safari/); // no address or browser kept
+    const admin = await signedIn('admin');
+    const res = await admin.get('/api/admin/analytics');
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const a = res.body.visits;
+    expect(a).toMatchObject({ visits: 2, saw_order_page: 1, started_order: 1, page_views: 3 });
+    expect(a.by_page.find((p: any) => p.page === 'home').hits).toBe(2);
+  });
+
+  it('sales to date add up: confirmed value, payments, cancellations and sample data are handled correctly', async () => {
+    const mk = (n: string, status: 'confirmed' | 'review' = 'confirmed') => createOrder({ customer: { new: { name: n, email: `${n.toLowerCase()}@example.com`, phone: '082' + String(5550000 + ref++) } }, source: 'phone', status, customer_email: `${n.toLowerCase()}@example.com`, fulfilment_type: 'collection', items: [mince(4) as any] }, STAFF);
+    const a = mk('Alpha');
+    const b = mk('Bravo');
+    const c = mk('Charlie');
+    mk('Delta', 'review'); // not confirmed: counts as an order, not as confirmed value
+    const { transition } = await import('../server/domain/orders');
+    transition(c.id, 'cancelled', STAFF, 'manager');
+    db().prepare('UPDATE orders SET is_sample = 1 WHERE id = ?').run(b.id); // sample/test data never counts
+    const { weighFinalizeAndPay } = await import('./helpers');
+    for (const s of ['cutting', 'cut', 'packing', 'packed'] as const) transition(a.id, s, STAFF, 'manager');
+    await weighFinalizeAndPay(a.id);
+    const admin = await signedIn('admin');
+    const s = (await admin.get('/api/admin/analytics')).body.sales;
+    const aOrder = requireOrder(a.id);
+    expect(s.orders).toBe(2); // Alpha + Delta (Bravo is sample, Charlie cancelled)
+    expect(s.cancelled_orders).toBe(1);
+    expect(s.confirmed_orders).toBe(1);
+    expect(s.confirmed_value_cents).toBe(aOrder.final_total_cents ?? aOrder.confirmed_total_cents);
+    expect(s.paid_cents).toBe(aOrder.amount_paid_cents);
+    expect(s.paid_cents).toBeGreaterThan(0);
+    expect(s.paid_orders).toBe(1);
+    expect(s.average_order_cents).toBe(s.confirmed_value_cents);
+    expect(s.by_month).toHaveLength(1);
+    expect(s.customers).toBe(2);
+    expect((await (await signedIn('staff')).get('/api/admin/analytics')).status).toBe(403);
   });
 });

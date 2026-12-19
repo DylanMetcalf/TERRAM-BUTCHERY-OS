@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Logo } from '../components/order-bits';
 import { api } from '../lib/api';
+import { useTrackPage } from '../lib/track';
 
 /**
  * Privacy notice for customers (Protection of Personal Information Act, 2013).
@@ -11,6 +12,7 @@ import { api } from '../lib/api';
  * read it through and adjust anything that doesn't match how they work.
  */
 export default function PublicPrivacy() {
+  useTrackPage('privacy');
   const { data: info } = useQuery({ queryKey: ['public-info'], queryFn: () => api.get<any>('/api/public/info') });
   const b = info?.business ?? {};
   const name: string = b.name ?? 'Terram Farm';

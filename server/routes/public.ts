@@ -21,6 +21,8 @@ import { onOrderReceived } from '../domain/lifecycle.js';
 import { listProducts, prepGroups, requireProduct, type Product } from '../domain/products.js';
 import { body, PublicOrderSchema } from '../http/schemas.js';
 import { rateLimit } from '../http/security.js';
+import { activeShowcase } from '../domain/showcase.js';
+import { HIT_PAGES, recordHit } from '../domain/analytics.js';
 import { BLOCKED_MESSAGE, blockedEntry, contactBlocked, recordBlockedAttempt } from '../domain/blocklist.js';
 import { z } from 'zod';
 
@@ -36,6 +38,7 @@ r.get('/info', (c) => {
   return c.json({
     business: { name: s.business.name, tagline: s.business.tagline, phone: s.business.phone, email: s.business.email, address: s.business.address, instagramUrl: s.business.instagramUrl || null, googleReviewUrl: s.business.googleReviewUrl || null, facebookUrl: s.business.facebookUrl || null },
     delivery: deliveryInfo(),
+    showcase: activeShowcase(publicProduct),
     content: { aboutIntro: s.content.aboutIntro, aboutSections: s.content.aboutSections, communityNote: s.content.communityNote, socialPopup: s.content.socialPopup !== false, announcement: s.content.announcement?.enabled && s.content.announcement.title.trim() ? { title: s.content.announcement.title, body: s.content.announcement.body } : null },
     // Only what the order form needs — never the internal email recipients or banking details
     form: { enabled: s.customerForm.enabled, intro: s.customerForm.intro, confirmationMessage: s.customerForm.confirmationMessage, showPrices: s.customerForm.showPrices, terms: s.customerForm.terms, noticeNote: s.customerForm.noticeNote, emailNote: s.customerForm.emailNote, deliveryDayNote: s.fulfilment.deliveryDayNote, leadTime: s.orders.leadTimeText, packagingNote: PACKAGING_NOTE, freshMaxHours: s.fulfilment.freshMaxHours },
@@ -54,6 +57,13 @@ r.get('/info', (c) => {
     today,
     currency: s.business.currency,
   });
+});
+
+/** Anonymous visit counting (no cookies, nothing personal stored, ignores "Do Not Track" and bots). */
+r.post('/hit', rateLimit('site-hit', 240, 10 * 60_000), async (c) => {
+  const input = await body(c, z.object({ page: z.enum(HIT_PAGES), started: z.boolean().optional() }));
+  recordHit({ page: input.page, started: input.started, ip: c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local', ua: c.req.header('user-agent') ?? '', dnt: c.req.header('dnt') === '1' });
+  return c.body(null, 204);
 });
 
 r.get('/brand', (c) => {

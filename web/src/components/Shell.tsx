@@ -30,6 +30,7 @@ import { ROLE_LABEL } from '../../../shared/permissions';
 import { CommandSearch } from './CommandSearch';
 import { Logo } from './order-bits';
 import { Avatar, CountBubble, cx, Kbd, Sheet } from './ui';
+import { flagStaffBrowser } from '../lib/track';
 
 interface NavItem {
   to: string;
@@ -91,6 +92,7 @@ function OfflineBanner() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
+  useEffect(() => flagStaffBrowser(), []); // staff browsing the public pages isn't counted as a visitor
   const me = useMe();
   const can = useCan();
   const loc = useLocation();

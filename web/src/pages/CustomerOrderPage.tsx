@@ -9,6 +9,7 @@ import { api, ApiError } from '../lib/api';
 import { dateTime, formatMoney, longDate } from '../lib/format';
 import { REORDER_KEY, rememberOrder } from '../lib/customer';
 import { CommunityCard, GoogleReviewCard, InstagramCard } from '../components/Social';
+import { useTrackPage } from '../lib/track';
 
 /**
  * The customer's own order page, opened from the signed link in their emails. It shows where the
@@ -20,6 +21,7 @@ import { CommunityCard, GoogleReviewCard, InstagramCard } from '../components/So
 type View = any;
 
 export default function CustomerOrderPage() {
+  useTrackPage('order_page');
   const { token = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
