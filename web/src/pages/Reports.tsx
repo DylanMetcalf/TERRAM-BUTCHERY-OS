@@ -6,7 +6,7 @@ import { StatusPill } from '../components/order-bits';
 import { Button, Card, cx, EmptyState, ErrorState, Input, LoadingBlock, PageHeader, SectionTitle, Segmented } from '../components/ui';
 import { api, qs } from '../lib/api';
 import { useCan } from '../lib/auth';
-import { addDays, friendlyDate, shortDate, todayYmd } from '../lib/format';
+import { addDays, formatMoney, friendlyDate, shortDate, todayYmd } from '../lib/format';
 import { SOURCE_LABEL } from '../../../shared/workflow';
 
 const EX_LABEL: Record<string, string> = {
@@ -28,6 +28,7 @@ export default function Reports() {
   return (
     <div className="animate-rise">
       <PageHeader title="Reports" subtitle={`${friendlyDate(range[0], today)} – ${friendlyDate(range[1], today)}`} />
+      <AnalyticsPanel />
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="-mx-4 overflow-x-auto px-4 scrollbar-none sm:mx-0 sm:px-0"><Segmented value={preset} onChange={setPreset} options={[{ value: 'week', label: 'Last 7 days' }, { value: 'last30', label: 'Last 30 days' }, { value: 'next7', label: 'Next 7 days' }, { value: 'custom', label: 'Custom' }]} /></div>
         {preset === 'custom' && (
@@ -177,3 +178,54 @@ function DayBars({ rows, today }: { rows: { date: string; orders: number; comple
   );
 }
 
+
+/** Website visits and sales to date. Sales come from the real orders; visits are counted from the day counting began. */
+function AnalyticsPanel() {
+  const { data } = useQuery({ queryKey: ['analytics'], queryFn: () => api.get<any>('/api/admin/analytics'), retry: false });
+  if (!data) return null;
+  const { sales: s, visits: v } = data;
+  const money = (c: number) => formatMoney(c);
+  const day = (d: string | null) => (d ? new Date(d).toLocaleDateString('en-ZA', { day: 'numeric', month: 'long', year: 'numeric' }) : '—');
+  const tile = (label: string, value: string, sub?: string) => (
+    <div className="rounded-2xl border border-line bg-surface p-4"><div className="text-[12.5px] font-semibold uppercase tracking-wide text-ink-3">{label}</div><div className="mt-1 font-display text-[26px] font-bold leading-none">{value}</div>{sub && <div className="mt-1 text-[13px] text-ink-3">{sub}</div>}</div>
+  );
+  const maxMonth = Math.max(1, ...s.by_month.map((m: any) => m.value_cents));
+  return (
+    <section className="mb-8" aria-labelledby="sales-to-date">
+      <SectionTitle>Sales to date</SectionTitle>
+      <p id="sales-to-date" className="mb-3 text-[13.5px] text-ink-2">Everything since your first order ({day(s.since)}). Cancelled orders and sample data are left out. “Confirmed value” is what you confirmed with customers (final weighed amount once packed).</p>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {tile('Orders', String(s.orders), `${s.online_orders} from the website · ${s.cancelled_orders} cancelled`)}
+        {tile('Confirmed value', money(s.confirmed_value_cents), `${s.confirmed_orders} confirmed orders`)}
+        {tile('Paid so far', money(s.paid_cents), `${s.paid_orders} orders with a payment`)}
+        {tile('Average order', money(s.average_order_cents), `${s.completed_orders} completed`)}
+        {tile('Customers', String(s.customers), `${s.repeat_customers} ordered more than once`)}
+      </div>
+      {s.by_month.length > 0 && (
+        <Card className="mt-3 overflow-hidden"><ul className="divide-y divide-line">{s.by_month.map((m: any) => (
+          <li key={m.month} className="flex items-center gap-3 px-4 py-2.5 text-[14px]">
+            <span className="w-20 shrink-0 font-semibold">{new Date(m.month + '-01T12:00:00').toLocaleDateString('en-ZA', { month: 'short', year: 'numeric' })}</span>
+            <span className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-sunken"><span className="block h-full rounded-full bg-brand" style={{ width: `${Math.max(2, (m.value_cents / maxMonth) * 100)}%` }} /></span>
+            <span className="w-24 shrink-0 text-right tabular-nums">{money(m.value_cents)}</span>
+            <span className="hidden w-20 shrink-0 text-right text-ink-3 sm:block">{m.orders} order{m.orders === 1 ? '' : 's'}</span>
+          </li>))}</ul></Card>
+      )}
+      <SectionTitle className="mt-6">Website visits</SectionTitle>
+      {!v.tracking_since ? (
+        <p className="rounded-2xl border border-line bg-surface p-4 text-[14px] text-ink-2">Visit counting has just been switched on, so there is nothing to show yet. It starts counting from the first visit after this update; visits before today were never recorded, so they can’t be recovered. Counts are anonymous: no cookies and nothing personal is kept.</p>
+      ) : (
+        <>
+          <p className="mb-3 text-[13.5px] text-ink-2">Counted since {day(v.tracking_since)}. Each person is counted once a day (anonymously). Staff browsing the site and search-engine robots aren’t counted.</p>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {tile('Visits', String(v.visits), `${v.page_views} pages viewed`)}
+            {tile('Looked at ordering', String(v.saw_order_page), v.visits ? `${Math.round((v.saw_order_page / v.visits) * 100)}% of visits` : undefined)}
+            {tile('Started an order', String(v.started_order), 'added a product')}
+            {tile('Ordered online', String(v.online_orders_in_period), v.visit_to_order_pct != null ? `${v.visit_to_order_pct}% of visits · ${money(v.online_value_in_period_cents)} confirmed` : undefined)}
+          </div>
+          {v.by_page.length > 0 && <p className="mt-2 text-[13px] text-ink-3">Pages viewed: {v.by_page.map((p: any) => `${PAGE_LABEL[p.page] ?? p.page} ${p.hits}`).join(' · ')}</p>}
+        </>
+      )}
+    </section>
+  );
+}
+const PAGE_LABEL: Record<string, string> = { home: 'Home', order: 'Order form', about: 'About', faq: 'FAQs', account: 'View my orders', privacy: 'Privacy', order_page: 'Customer order pages', pay: 'Payment pages' };

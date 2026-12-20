@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, ChevronRight, CalendarClock, Check, Minus, PackageCheck, Pencil, Plus, Receipt, Search, ShoppingBag, Store, Trash2, Truck, WifiOff, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ShowcasePopup } from '../components/ShowcasePopup';
+import { track, useTrackPage } from '../lib/track';
 import { Logo } from '../components/order-bits';
 import { BackToTop } from '../components/BackToTop';
 import { ChangeOrderButtons, ChangeOrderLink } from '../components/ChangeOrder';
@@ -163,6 +165,19 @@ export default function PublicOrder() {
   const { data: cat } = useQuery({ queryKey: ['catalogue'], queryFn: () => api.get<{ products: CatProduct[] }>('/api/public/catalogue') });
   const [s, setS] = useState<State>(initial);
   const [adding, setAdding] = useState<{ p: CatProduct; line?: Line } | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  useTrackPage('order');
+  // The first product added in a visit counts as "started an order"
+  useEffect(() => {
+    if (!s.lines.length) return;
+    try {
+      if (sessionStorage.getItem('terram:started')) return;
+      sessionStorage.setItem('terram:started', '1');
+    } catch {
+      /* ignore */
+    }
+    track('order', true);
+  }, [s.lines.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const [cartOpen, setCartOpen] = useState(false);
   const [laterOpen, setLaterOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -256,6 +271,17 @@ export default function PublicOrder() {
     for (const p of products) if (p.variant_of && byId.has(p.variant_of)) (m.get(p.variant_of) ?? m.set(p.variant_of, []).get(p.variant_of)!).push(p);
     return m;
   }, [products, byId]);
+  // "Order now" on a product ad (or a shared link, /order?add=<product>) opens that product ready to add
+  useEffect(() => {
+    const want = searchParams.get('add');
+    if (!want || !products.length) return;
+    const p = byId.get(want);
+    if (p) setAdding({ p: [p, ...(variantsOf.get(p.id) ?? [])].find((f) => !f.out_of_stock) ?? p });
+    const next = new URLSearchParams(searchParams);
+    next.delete('add');
+    next.delete('opt');
+    setSearchParams(next, { replace: true });
+  }, [products.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const mains = products.filter((p) => !p.variant_of || !byId.has(p.variant_of));
   const cats = ['All', ...new Set(mains.map((p) => topLevel(p.category)))];
 
@@ -500,6 +526,8 @@ export default function PublicOrder() {
           <div className="min-w-0 flex-1"><b>Your order #{recent.number} was received.</b> We’ve emailed you a copy. <Link to={recent.url} className="font-semibold underline">View my order</Link></div>
         </div>
       )}
+
+      {s.step === 0 && <ShowcasePopup ad={info.showcase} surface="order" currency={info.currency} delayMs={2500} onOrder={(ad) => { const p = byId.get(ad.id); if (p) setAdding({ p: [p, ...(variantsOf.get(p.id) ?? [])].find((f) => !f.out_of_stock) ?? p }); }} />}
 
       {s.step === 0 && (
         <div className="animate-rise">

@@ -102,6 +102,9 @@ export async function processOutbox(limit = 25): Promise<{ sent: number; failed:
   let failed = 0;
   try {
     const ts = now();
+    // A first attempt that was claimed by a process that then died (restart or deploy mid-send) may or may not
+    // have been delivered. Re-sending it could email the customer twice, so a person decides instead.
+    db().prepare("UPDATE notifications SET status = 'failed', error = ?, next_attempt_at = NULL, updated_at = ? WHERE status = 'queued' AND channel != 'in_app' AND attempts = 0 AND next_attempt_at IS NOT NULL AND next_attempt_at <= ?").run('The server restarted while this was being sent, so it may already have been delivered. Check with the customer before using Try again.', now(), ts);
     const due = db()
       .prepare("SELECT * FROM notifications WHERE status = 'queued' AND channel != 'in_app' AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY created_at LIMIT ?")
       .all(ts, limit) as any[];

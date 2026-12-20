@@ -5,6 +5,7 @@ import { PublicShell } from '../components/PublicShell';
 import { usePublicInfo } from '../components/SiteChrome';
 import { CommunityCard } from '../components/Social';
 import { cx, Spinner } from '../components/ui';
+import { useTrackPage } from '../lib/track';
 
 /** The order categories are shown first, in this order; anything else the farm adds follows. */
 export const FAQ_ORDER = ['Ordering', 'Products and packaging', 'Payment', 'Invoices', 'Delivery', 'Collection', 'Order updates', 'Product availability', 'Contact'];
@@ -30,6 +31,7 @@ export function FaqItem({ f, id }: { f: Faq; id?: string }) {
 
 /** FAQs: the farm's own answers (edited in Settings), grouped by topic, with a filter and WhatsApp. */
 export default function Help() {
+  useTrackPage('faq');
   const { data: info } = usePublicInfo();
   const [q, setQ] = useState('');
   const [cat, setCat] = useState<string>('All');

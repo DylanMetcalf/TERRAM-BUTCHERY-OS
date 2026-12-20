@@ -192,14 +192,25 @@ export function onTimeframeChanged(orderId: string, before: { from: string | nul
   notify({ key: `timeframe_changed:${orderId}:${n}`, kind: 'timeframe_changed', audience: 'customer', to: [c.email], ...e, replyTo: s.business.email || null, orderId, customerId: c.customerId });
 }
 
+/** An order created more than this many days ago is "old": tidying it up in the system must never email the customer. */
+export const STALE_ORDER_DAYS = 45;
+export function isStaleOrder(createdAt: string, at = Date.now()): boolean {
+  return at - Date.parse(createdAt) > STALE_ORDER_DAYS * 86400_000;
+}
+
 // ── Status changes ───────────────────────────────────────────
 export function onOrderStatusChanged(orderId: string, from: OrderStatus, to: OrderStatus, actor: Actor) {
   if (to === 'completed' || to === 'cancelled') closeExceptionsForFinishedOrder(orderId, to);
   const s = getSettings();
   const o = requireOrder(orderId);
   const c = customerContact(orderId);
-  const n = (db().prepare("SELECT COUNT(*) n FROM order_events WHERE order_id = ? AND type = 'status_changed' AND json_extract(data, '$.to') = ?").get(orderId, to) as { n: number }).n;
-  const key = `status:${to}:${orderId}:${n}`;
+  // Cleaning up an old order (e.g. marking last season's orders completed) must not email the customer about it
+  if (isStaleOrder(o.created_at)) {
+    if (c.email && ['cutting', 'ready', 'out_for_delivery', 'completed', 'cancelled'].includes(to)) addEvent(orderId, 'email_suppressed', `Customer not emailed: this order is over ${STALE_ORDER_DAYS} days old (status “${to}”)`, actor);
+    return;
+  }
+  // One email per status per order: moving an order back and forth never repeats it
+  const key = `status:${to}:${orderId}`;
   const send = (subject: string, preheader: string, intro: string[], extra: Partial<Parameters<typeof layout>[0]> = {}) => {
     if (!c.email) return;
     const e = layout({ subject, preheader, greeting: `Hi ${c.firstName},`, intro, cta: { label: 'View my order', url: orderUrl(orderId) }, closing: signOff(), ...extra });

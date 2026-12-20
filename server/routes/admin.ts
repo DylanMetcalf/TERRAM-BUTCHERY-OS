@@ -7,6 +7,8 @@ import { db, now } from '../db/db.js';
 import { ROLES } from '../../shared/permissions.js';
 import { badRequest } from '../lib/errors.js';
 import { audit } from '../services/audit.js';
+import { emailAudit } from '../domain/email-audit.js';
+import { analytics } from '../domain/analytics.js';
 import { publish } from '../services/realtime.js';
 import { getSettings, updateSettings, type BusinessSettings } from '../services/settings.js';
 import { exportDataset, report } from '../domain/reports.js';
@@ -119,6 +121,21 @@ const SectionSchemas: Record<keyof BusinessSettings, z.ZodTypeAny> = {
       reminderDays: z.number().int().min(0).max(60),
     })
     .partial(),
+  showcase: z
+    .object({
+      enabled: z.boolean(),
+      product_id: z.string().max(64).nullable(),
+      sale_option: z.string().max(40).nullable(),
+      badge: z.string().trim().max(40),
+      headline: z.string().trim().max(90),
+      blurb: z.string().trim().max(400),
+      image: z.string().max(600_000).regex(/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/, 'Use a PNG, JPG or WebP image.').nullable(),
+      starts: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+      ends: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(),
+      surfaces: z.object({ home: z.boolean(), order: z.boolean() }),
+    })
+    .refine((v) => !v.starts || !v.ends || v.ends >= v.starts, { message: 'The end date must be on or after the start date.' })
+    .transform((v) => ({ ...v, version: Date.now() })),
   blocklist: z.object({ entries: z.array(z.object({ id: z.string().trim().min(1).max(60), label: z.string().trim().min(1).max(120), phones: z.array(z.string().trim().min(1).max(40)).max(10), emails: z.array(z.string().trim().email('Check the email addresses — one looks wrong.')).max(10), businesses: z.array(z.string().trim().min(2).max(120)).max(10), addresses: z.array(z.string().trim().min(5).max(160)).max(10), note: z.string().trim().max(300), added_at: z.string().max(40) })).max(200) }),
   help: z.object({ faq: z.array(z.object({ q: z.string().trim().min(3).max(200), a: z.string().trim().min(3).max(2000), category: z.string().trim().max(40).optional() })).max(60) }),
   content: z.object({ announcement: z.object({ enabled: z.boolean(), title: z.string().trim().max(120), body: z.string().trim().max(600) }), socialPopup: z.boolean(), communityNote: z.string().trim().max(800), aboutIntro: z.string().trim().max(1500), aboutSections: z.array(z.object({ title: z.string().trim().min(1).max(80), body: z.string().trim().min(1).max(3000) })).max(12) }).partial(),
@@ -207,6 +224,7 @@ r.post('/sessions/sign-out-others', requirePerm('users.manage'), (c) => {
 });
 
 // ── Reports & exports ──────────────────────────────────────
+r.get('/analytics', requirePerm('payments.write'), (c) => c.json(analytics()));
 r.get('/reports', requirePerm('reports.read'), (c) => {
   const today = localDate(new Date(), businessTz());
   const from = ymdParam(c.req.query('from')) ?? addDays(today, -30);
@@ -257,6 +275,7 @@ r.post('/backups', requirePerm('data.export'), async (c) => {
   return c.json({ file: path.basename(file), backups: listBackups() });
 });
 
+r.get('/email-audit', requirePerm('settings.read'), (c) => c.json(emailAudit(Math.min(180, Math.max(7, Number(c.req.query('days')) || 60)))));
 r.get('/audit', requirePerm('settings.read'), (c) => {
   const rows = db()
     .prepare('SELECT a.*, u.name AS user_name FROM audit_log a LEFT JOIN users u ON u.id = a.actor_user_id ORDER BY a.created_at DESC LIMIT 200')

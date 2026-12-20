@@ -9,6 +9,7 @@ import { Button, Card, cx, Field, Input, Spinner, Textarea } from '../components
 import { api, ApiError } from '../lib/api';
 import { copyText } from '../lib/clipboard';
 import { dateTime, formatMoney, todayYmd } from '../lib/format';
+import { useTrackPage } from '../lib/track';
 
 /**
  * The customer's secure EFT payment page. Everything here comes from the finalized order on the
@@ -21,6 +22,7 @@ type Pay = any;
 const kg = (g: number) => `${(g / 1000).toLocaleString('en-ZA', { maximumFractionDigits: 3 })} kg`;
 
 export default function PayPage() {
+  useTrackPage('pay');
   const { token = '' } = useParams();
   const qc = useQueryClient();
   const key = ['pay', token];

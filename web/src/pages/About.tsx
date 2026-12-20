@@ -6,6 +6,7 @@ import { SiteFooter, SiteHeader, usePublicInfo } from '../components/SiteChrome'
 import { CommunityCard, GoogleReviewCard, InstagramCard, ReviewBubble } from '../components/Social';
 import { cx, Spinner } from '../components/ui';
 import { highlights, paras, splitHeadline } from '../lib/story';
+import { useTrackPage } from '../lib/track';
 
 /**
  * About Us. The words are the farm's own (Settings → About page); this page only lays them out in the
@@ -45,6 +46,7 @@ function iconFor(title: string) {
 }
 
 export default function About() {
+  useTrackPage('about');
   const { data: info } = usePublicInfo();
   const name: string = info?.business?.name ?? 'Terram Farm';
   useEffect(() => {

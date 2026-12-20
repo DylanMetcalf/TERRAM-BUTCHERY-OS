@@ -5,11 +5,13 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { BackToTop } from '../components/BackToTop';
 import { SiteFooter, SiteHeader, usePublicInfo } from '../components/SiteChrome';
 import { InstagramCard, ReviewBubble, SocialPopup } from '../components/Social';
+import { ShowcasePopup } from '../components/ShowcasePopup';
 import { api } from '../lib/api';
 import { formatMoney } from '../lib/format';
 import { paras } from '../lib/story';
 import { FaqItem, groupFaq, type Faq } from './Help';
 import { SignIn } from './CustomerAccount';
+import { useTrackPage } from '../lib/track';
 
 /**
  * terramfarm.co.za — the public face of the farm for signed-out visitors: what we sell, how
@@ -41,6 +43,7 @@ const SECTIONS = [
 ];
 
 export default function PublicHome() {
+  useTrackPage('home');
   const { data: info } = usePublicInfo();
   const { data: cat } = useQuery({ queryKey: ['catalogue'], queryFn: () => api.get<{ products: CatProduct[] }>('/api/public/catalogue') });
   const loc = useLocation();
@@ -265,7 +268,8 @@ export default function PublicHome() {
 
       <BackToTop />
       <ReviewBubble url={info?.business.googleReviewUrl} name={name} />
-      {info?.content?.socialPopup !== false && <SocialPopup instagramUrl={info?.business.instagramUrl} reviewUrl={info?.business.googleReviewUrl} name={name} />}
+      <ShowcasePopup ad={info?.showcase} surface="home" currency={info?.currency} />
+      {info?.content?.socialPopup !== false && !info?.showcase?.on_home && <SocialPopup instagramUrl={info?.business.instagramUrl} reviewUrl={info?.business.googleReviewUrl} name={name} />}
       <SiteFooter />
     </div>
   );

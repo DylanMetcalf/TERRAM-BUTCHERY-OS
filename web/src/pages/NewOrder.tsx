@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { createPortal } from 'react-dom';
 import { Mail, Pencil, Plus, Store, Trash2, Truck, UserRound, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -286,14 +287,16 @@ export default function NewOrder() {
         </aside>
       </div>
 
-      {/* Mobile sticky action bar */}
-      <div className="fixed inset-x-0 bottom-[var(--nav-h)] z-20 border-t border-line bg-surface/95 px-4 py-3 shadow-[0_-6px_16px_rgb(0_0_0/0.05)] backdrop-blur lg:hidden">
-        {error && <p className="mb-2 text-[13px] text-danger">{error}</p>}
-        <div className="flex gap-2">
-          <Button className="flex-1" disabled={!canSubmit} onClick={() => go('review')} loading={create.isPending && create.variables === 'review'}>For review</Button>
-          <Button className="flex-[1.4]" variant="primary" disabled={!canSubmit} onClick={() => go('confirmed')} loading={create.isPending && create.variables === 'confirmed'}>Create & confirm</Button>
-        </div>
-      </div>
+      {/* Mobile sticky action bar. Rendered on the page itself (not inside the animated wrapper) so it never jumps while the page fades in. */}
+      {createPortal(
+              <div className="fixed inset-x-0 bottom-[var(--nav-h)] z-20 border-t border-line bg-surface/95 px-4 py-3 shadow-[0_-6px_16px_rgb(0_0_0/0.05)] backdrop-blur lg:hidden">
+                {error && <p className="mb-2 text-[13px] text-danger">{error}</p>}
+                <div className="flex gap-2">
+                  <Button className="flex-1" disabled={!canSubmit} onClick={() => go('review')} loading={create.isPending && create.variables === 'review'}>For review</Button>
+                  <Button className="flex-[1.4]" variant="primary" disabled={!canSubmit} onClick={() => go('confirmed')} loading={create.isPending && create.variables === 'confirmed'}>Create & confirm</Button>
+                </div>
+              </div>
+      , document.body)}
 
       <Sheet open={pickCustomer} onClose={() => setPickCustomer(false)} title="Customer">
         <CustomerPicker

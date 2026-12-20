@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Database, Download, FlaskConical, KeyRound, Link2, Plus, ShieldCheck } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { ShowcaseAd } from '../components/ShowcasePopup';
 import { Badge, Button, Callout, Card, cx, ErrorState, Field, Input, LoadingBlock, PageHeader, SectionTitle, Segmented, Select, Sheet, Switch, Textarea, useConfirm, useToast } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useCan, useMe } from '../lib/auth';
@@ -26,6 +27,7 @@ export default function Settings() {
     { value: 'help', label: 'FAQs' },
     { value: 'website', label: 'About page' },
     ...(can('system.health') ? [{ value: 'messages', label: 'Emails & reminders' }] : []),
+    ...(can('settings.write') ? [{ value: 'showcase', label: 'Product showcase' }] : []),
     ...(can('settings.write') ? [{ value: 'blocked', label: 'Blocked customers' }] : []),
     { value: 'assistant', label: 'Assistant' },
     ...(can('users.manage') ? [{ value: 'team', label: 'Team' }] : []),
@@ -59,6 +61,7 @@ export default function Settings() {
               {tab === 'website' && <WebsiteSettings s={data.settings} />}
               {tab === 'messages' && <MessagesSettings s={data.settings} />}
               {tab === 'blocked' && <BlockedSettings s={data.settings} />}
+              {tab === 'showcase' && <ShowcaseSettings s={data.settings} />}
               {tab === 'assistant' && <Assistant s={data.settings} env={data.environment} />}
               {tab === 'team' && <Team />}
               {tab === 'data' && <DataBackup />}
@@ -623,6 +626,7 @@ function MessagesSettings({ s }: { s: any }) {
   const { data } = useQuery({ queryKey: ['notifications', filter], queryFn: () => api.get<{ notifications: any[]; problems: number }>(`/api/notifications${filter === 'problems' ? '?status=problems' : ''}`) });
   return (
     <div className="space-y-6">
+      <EmailAudit />
       <Panel title="Staff emails" footer={<Button variant="primary" loading={saveN.isPending} onClick={() => saveN.mutate({ ...n, staffEmails: n.staffEmails.split(/[\s,;]+/).filter(Boolean), paymentReviewEmails: n.paymentReviewEmails.split(/[\s,;]+/).filter(Boolean) })}>Save</Button>}>
         <Field label="Who gets staff alerts" hint="New orders, proofs of payment, declined changes. Separate addresses with commas. If empty, the order-form notification addresses are used."><Input value={n.staffEmails} onChange={(e) => setN({ ...n, staffEmails: e.target.value })} placeholder="orders@terramfarm.co.za" /></Field>
         <Switch checked={!!n.notifyPreparation} onChange={(x) => setN({ ...n, notifyPreparation: x })} label="Email customers when preparation starts" />
@@ -738,6 +742,117 @@ function BlockedSettings({ s }: { s: any }) {
         {!rows.length && <p className="text-[14px] text-ink-3">No one is blocked.</p>}
       </div>
       <Button type="button" icon={<Plus className="size-4" />} onClick={() => setRows([...rows, { id: `blk_${Date.now().toString(36)}`, label: '', phones: [], emails: [], businesses: [], addresses: [], note: '', added_at: new Date().toISOString() }])}>Block someone</Button>
+    </Panel>
+  );
+}
+
+const KIND: Record<string, string> = { order_received: 'Order received', order_confirmed: 'Order confirmed', order_ready: 'Order ready', order_completed: 'Order complete', order_cancelled: 'Order cancelled', order_out_for_delivery: 'Out for delivery', order_cutting: 'Preparation started', reorder_reminder: 'Reorder reminder', payment_requested: 'Payment request', payment_reminder: 'Payment reminder', payment_verified: 'Payment received', invoice_ready: 'Invoice', timeframe_changed: 'Timeframe changed', signin_code: 'Sign-in code' };
+/** "Why did a customer get this twice, or about an old order?": read-only, from the record of what was sent. */
+function EmailAudit() {
+  const { data } = useQuery({ queryKey: ['email-audit'], queryFn: () => api.get<any>('/api/admin/email-audit?days=60') });
+  if (!data) return null;
+  const k = (x: string) => KIND[x] ?? x;
+  const when = (x: string) => new Date(x).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short' });
+  const clean = !data.repeats.length && !data.about_old_orders.length;
+  return (
+    <Panel title="Email check: repeats and old orders">
+      <p className="text-[13.5px] text-ink-2">Looks back {data.days} days at customer emails. Orders older than {data.stale_after_days} days are never emailed automatically (e.g. when you tidy them up by marking them completed); {data.suppressed ? `${data.suppressed} such email${data.suppressed === 1 ? ' was' : 's were'} held back.` : 'none have needed holding back.'}</p>
+      {clean && <p className="rounded-xl bg-field-soft px-3 py-2 text-[14px] text-field-soft-ink">No repeated emails and nothing sent about old orders in this period.</p>}
+      {data.repeats.length > 0 && (
+        <div>
+          <div className="text-[13.5px] font-semibold">Sent more than once to the same person for the same order</div>
+          <ul className="mt-1 divide-y divide-line rounded-xl border border-line text-[13.5px]">{data.repeats.map((r: any, i: number) => <li key={i} className="px-3 py-2"><b>#{r.order_number}</b> · {k(r.kind)} · {r.times}× to {r.recipient}<span className="block text-ink-3">{when(r.first_at)} → {when(r.last_at)}</span></li>)}</ul>
+        </div>
+      )}
+      {data.about_old_orders.length > 0 && (
+        <div>
+          <div className="text-[13.5px] font-semibold">Sent about an order that was already old</div>
+          <ul className="mt-1 divide-y divide-line rounded-xl border border-line text-[13.5px]">{data.about_old_orders.map((r: any, i: number) => <li key={i} className="px-3 py-2"><b>#{r.order_number}</b> · {k(r.kind)} to {r.recipient}<span className="block text-ink-3">Sent {when(r.at)}, order was {r.order_age_days} days old</span></li>)}</ul>
+        </div>
+      )}
+      {data.by_kind.length > 0 && <p className="text-[12.5px] text-ink-3">Customer emails by type: {data.by_kind.map((b: any) => `${k(b.kind)} ${b.n}`).join(' · ')}</p>}
+    </Panel>
+  );
+}
+
+/** Resize a showcase photo in the browser (max 900px, JPEG) so the pop-up stays quick on phones. */
+async function shrinkPhoto(file: File): Promise<string | null> {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return null;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const scale = Math.min(1, 900 / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * scale);
+    c.height = Math.round(img.height * scale);
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.8);
+  } catch {
+    return null;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+type ShowcaseForm = { enabled: boolean; product_id: string | null; sale_option: string | null; badge: string; headline: string; blurb: string; image: string | null; starts: string | null; ends: string | null; surfaces: { home: boolean; order: boolean } };
+
+/** One product advertised as a pop-up on the website and the order page. Pick, write a line, set the dates: the template does the rest. */
+function ShowcaseSettings({ s }: { s: any }) {
+  const toast = useToast();
+  const [v, setV] = useState<ShowcaseForm>({ enabled: false, product_id: null, sale_option: null, badge: 'Product of the week', headline: '', blurb: '', image: null, starts: null, ends: null, surfaces: { home: true, order: true }, ...(s.showcase ?? {}) });
+  const [preview, setPreview] = useState(false);
+  const save = useSave('showcase');
+  const { data: prods } = useQuery({ queryKey: ['products'], queryFn: () => api.get<{ products: any[] }>('/api/products'), staleTime: 60_000 });
+  const { data: cat } = useQuery({ queryKey: ['catalogue'], queryFn: () => api.get<{ products: any[] }>('/api/public/catalogue') });
+  const list = (prods?.products ?? []).filter((p: any) => p.active && p.customer_visible && !p.group_only).sort((a: any, b: any) => a.customer_name.localeCompare(b.customer_name));
+  const pub = cat?.products.find((p: any) => p.id === v.product_id);
+  const option = pub?.sale_options?.find((o: any) => o.id === v.sale_option) ?? null;
+  const price = option ? { cents: option.price_cents, label: option.label } : pub ? { cents: pub.price_cents, label: pub.price_unit === 'kg' ? 'per kg' : pub.price_unit === 'each' ? 'each' : '' } : null;
+  const ad = v.product_id && pub ? { id: pub.id, version: 0, badge: v.badge || 'Featured', headline: v.headline || pub.name, blurb: v.blurb || pub.description || '', image: v.image || pub.image || null, name: pub.name, price, option: v.sale_option, ends: v.ends, on_home: true, on_order: true } : null;
+  const set = (p: Partial<ShowcaseForm>) => setV({ ...v, ...p });
+  return (
+    <Panel title="Product showcase" footer={<div className="flex gap-2"><Button disabled={!ad} onClick={() => setPreview(true)}>Preview</Button><Button variant="primary" loading={save.isPending} onClick={() => save.mutate(v)}>Save</Button></div>}>
+      <p className="text-[13.5px] text-ink-2">Advertise one product as a rounded pop-up on the website home page and the order page. Choose the product and price point, write a headline, add a photo if you like and set the dates. The price always comes live from your product list, and the pop-up switches itself off after the end date. Visitors see it once a day.</p>
+      <Switch checked={v.enabled} onChange={(x) => set({ enabled: x })} label="Show the showcase" description="Off until you switch it on. You can set it up and preview it first." />
+      <Field label="Product">
+        <Select value={v.product_id ?? ''} onChange={(e) => set({ product_id: e.target.value || null, sale_option: null })}>
+          <option value="">Choose a product…</option>
+          {list.map((p: any) => <option key={p.id} value={p.id}>{p.customer_name}</option>)}
+        </Select>
+      </Field>
+      {pub && (
+        <Field label="Price point" hint="Which pack or size the pop-up shows the price for.">
+          <Select value={v.sale_option ?? ''} onChange={(e) => set({ sale_option: e.target.value || null })}>
+            <option value="">{pub.price_unit === 'kg' ? 'Per kg' : pub.price_unit === 'each' ? 'Each' : 'Standard price'}</option>
+            {(pub.sale_options ?? []).map((o: any) => <option key={o.id} value={o.id}>{o.label}</option>)}
+          </Select>
+        </Field>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Badge" hint="e.g. Product of the week"><Input value={v.badge} maxLength={40} onChange={(e) => set({ badge: e.target.value })} /></Field>
+        <Field label="Headline" hint="Leave empty to use the product name."><Input value={v.headline} maxLength={90} onChange={(e) => set({ headline: e.target.value })} /></Field>
+      </div>
+      <Field label="A few words" hint="What makes it special. Only say what is true."><Textarea rows={3} maxLength={400} value={v.blurb} onChange={(e) => set({ blurb: e.target.value })} /></Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="First day" hint="Empty = starts straight away."><Input type="date" value={v.starts ?? ''} onChange={(e) => set({ starts: e.target.value || null })} /></Field>
+        <Field label="Last day" hint="Empty = keeps showing until you switch it off."><Input type="date" value={v.ends ?? ''} onChange={(e) => set({ ends: e.target.value || null })} /></Field>
+      </div>
+      <Field label="Photo" hint="Optional. Uses the product's photo if you don't add one. Landscape works best.">
+        <div className="flex items-center gap-3">
+          {(v.image || pub?.image) ? <img src={v.image || pub?.image} alt="" className="h-20 w-32 rounded-xl object-cover" /> : <span className="flex h-20 w-32 items-center justify-center rounded-xl bg-sunken text-[12px] text-ink-3">No photo</span>}
+          <label className="cursor-pointer rounded-xl border border-line-strong bg-surface px-3 py-2 text-[14px] font-semibold hover:bg-sunken">
+            Choose photo
+            <input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ''; if (!f) return; const d = await shrinkPhoto(f); if (d) set({ image: d }); else toast({ tone: 'error', title: 'Use a PNG, JPG or WebP photo.' }); }} />
+          </label>
+          {v.image && <Button size="sm" variant="ghost" onClick={() => set({ image: null })}>Remove</Button>}
+        </div>
+      </Field>
+      <fieldset className="space-y-1">
+        <legend className="text-[14px] font-semibold">Where it shows</legend>
+        <Switch checked={v.surfaces.home} onChange={(x) => set({ surfaces: { ...v.surfaces, home: x } })} label="Website home page" />
+        <Switch checked={v.surfaces.order} onChange={(x) => set({ surfaces: { ...v.surfaces, order: x } })} label="Order page" description="“Order now” opens the product, ready to add." />
+      </fieldset>
+      {preview && ad && <ShowcaseAd ad={ad as any} currency={s.business?.currency} preview onClose={() => setPreview(false)} />}
     </Panel>
   );
 }

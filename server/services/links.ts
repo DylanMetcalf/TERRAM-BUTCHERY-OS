@@ -39,6 +39,11 @@ function same(a: string, b: string): boolean {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
+/** Anonymous visitor key for visit counting: changes every day and can't be reversed to an address or browser. */
+export function visitorKey(day: string, ip: string, ua: string): string {
+  return sign('visitor', day, ip, ua).slice(0, 20);
+}
+
 export function siteUrl(): string {
   const fromEnv = (process.env.APP_URL ?? '').trim().replace(/\/+$/, '');
   if (/^https?:\/\//.test(fromEnv)) return fromEnv;
