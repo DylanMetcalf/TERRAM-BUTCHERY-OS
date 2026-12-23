@@ -117,6 +117,7 @@ export default function PayPage() {
               </div>
             ))}
             {p.delivery_fee_cents > 0 && <div className="flex justify-between px-4 py-3"><span>Delivery fee</span><span className="tabular">{formatMoney(p.delivery_fee_cents, 'ZAR')}</span></div>}
+            {p.adjustment && <div className="flex justify-between gap-3 px-4 py-3"><span className="min-w-0 break-words">{p.adjustment.label}</span><span className="tabular">{formatMoney(p.adjustment.cents, 'ZAR')}</span></div>}
             <div className="flex items-baseline justify-between px-4 py-3 text-[16px]"><span className="font-semibold">Total</span><b className="tabular">{formatMoney(p.total_cents, 'ZAR')}</b></div>
             {p.paid_cents > 0 && <div className="flex justify-between px-4 py-3 text-field"><span>Paid</span><span className="tabular">{formatMoney(p.paid_cents, 'ZAR')}</span></div>}
             {p.paid_cents > 0 && p.total_cents > p.paid_cents && <div className="flex justify-between px-4 py-3 font-semibold"><span>Balance</span><span className="tabular">{formatMoney(p.total_cents - p.paid_cents, 'ZAR')}</span></div>}

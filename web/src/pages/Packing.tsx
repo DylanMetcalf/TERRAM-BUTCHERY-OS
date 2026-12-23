@@ -3,7 +3,8 @@ import { Check, Package, Printer, Scale, Store, Truck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BigCheck, Button, Card, cx, EmptyState, ErrorState, LoadingBlock, PageHeader, SectionTitle, useToast } from '../components/ui';
-import { FinalWeighingSheet, PaymentRequestSheet, StorageBadge } from '../components/FinalWeighing';
+import { StorageBadge } from '../components/FinalWeighing';
+import { FinalStepsSheet, NotifySheet } from '../components/InvoiceFlow';
 import { api, ApiError } from '../lib/api';
 import { useCan } from '../lib/auth';
 import { friendlyDate, qtyBeforeName, todayYmd } from '../lib/format';
@@ -17,7 +18,6 @@ export default function Packing() {
   const orders = data?.ready_to_pack ?? [];
   const [weighing, setWeighing] = useState<PackOrder | null>(null);
   const [requesting, setRequesting] = useState<string | null>(null);
-  const cur = weighing ? data?.final_weighing.find((x) => x.id === weighing.id) ?? weighing : null;
   return (
     <div className="animate-rise">
       <PageHeader
@@ -43,7 +43,7 @@ export default function Packing() {
       {data && data.final_weighing.length > 0 && (
         <section className="mt-8">
           <SectionTitle>Final weighing · {data.final_weighing.length}</SectionTitle>
-          <p className="-mt-1 mb-3 text-[14px] text-ink-2">Packed orders: enter the actual weights, check the packs, then finalize the amount and send the payment request.</p>
+          <p className="-mt-1 mb-3 text-[14px] text-ink-2">Packed orders: enter the actual weights, check the packs, check the invoice, then choose how to tell the customer.</p>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {data.final_weighing.map((o) => {
               const toWeigh = o.items.filter((i) => i.status === 'active' && (i.pricing === 'by_weight' || i.pricing === 'estimate'));
@@ -73,8 +73,8 @@ export default function Packing() {
           </div>
         </section>
       )}
-      {cur && <FinalWeighingSheet order={cur} items={cur.items} problems={[]} open onClose={() => setWeighing(null)} onFinalized={() => { const id = cur.id; setWeighing(null); setRequesting(id); }} />}
-      {requesting && <PaymentRequestSheet orderId={requesting} open onClose={() => setRequesting(null)} />}
+      {weighing && <FinalStepsSheet orderId={weighing.id} start="weigh" onClose={() => setWeighing(null)} />}
+      {requesting && <NotifySheet orderId={requesting} onClose={() => setRequesting(null)} />}
       {data && data.still_cutting.length > 0 && (
         <section className="mt-8">
           <SectionTitle>Still being cut · {data.still_cutting.length}</SectionTitle>

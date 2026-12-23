@@ -101,7 +101,7 @@ export function layout(i: LayoutInput): Email {
 <td style="font:700 18px/1.2 Arial,Helvetica,sans-serif;color:#ffffff">${esc(b.name)}<br><span style="font:12px/1.5 Arial,Helvetica,sans-serif;color:#cfcfc8">${esc(b.tagline)}</span></td></tr></table></td></tr>
 <tr><td style="padding:24px 24px 8px"><table role="presentation" width="100%" cellspacing="0" cellpadding="0">
 ${i.greeting ? `<tr><td style="padding:0 0 12px;font:15px/1.6 Arial,Helvetica,sans-serif;color:${CHARCOAL}">${esc(i.greeting)}</td></tr>` : ''}
-${i.intro.map((p) => `<tr><td style="padding:0 0 12px;font:15px/1.6 Arial,Helvetica,sans-serif;color:${CHARCOAL}">${esc(p)}</td></tr>`).join('')}
+${i.intro.map((p) => `<tr><td style="padding:0 0 12px;font:15px/1.6 Arial,Helvetica,sans-serif;color:${CHARCOAL}">${esc(p).replace(/\n/g, '<br>')}</td></tr>`).join('')}
 ${(i.blocks ?? []).map(blockHtml).join('')}
 ${i.cta ? `<tr><td style="padding:14px 0 18px"><a href="${esc(i.cta.url)}" style="display:inline-block;background:${GREEN};color:#ffffff;font:600 15px/1 Arial,Helvetica,sans-serif;text-decoration:none;padding:14px 20px;border-radius:10px">${esc(i.cta.label)}</a></td></tr>` : ''}
 ${(i.links ?? []).map((l) => `<tr><td style="padding:0 0 12px;font:14.5px/1.5 Arial,Helvetica,sans-serif"><a href="${esc(l.url)}" style="color:${GREEN};font-weight:600">${esc(l.label)}</a></td></tr>`).join('')}

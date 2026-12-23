@@ -74,6 +74,7 @@ export function validateQty(q: Qty, quantityType: QuantityType, allowsPortions: 
 }
 
 export function formatMoney(cents: number | null | undefined, currency = 'ZAR'): string {
+  if (cents != null && cents < 0) return `−${formatMoney(-cents, currency)}`;
   if (cents == null) return '—';
   const symbol = currency === 'ZAR' ? 'R' : currency === 'GBP' ? '£' : currency === 'EUR' ? '€' : '$';
   return `${symbol}${(cents / 100).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

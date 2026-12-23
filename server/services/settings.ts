@@ -89,11 +89,13 @@ export interface BusinessSettings {
   /** Reorder reminders and feedback after an order is completed. */
   retention: { remindersEnabled: boolean; reminderDays: number; feedbackEnabled: boolean };
   /** Who is told what (customer emails are always the essential ones; these are optional extras). */
-  notifications: { staffEmails: string[]; notifyPreparation: boolean; invoiceReadyEmail: boolean; /** Who checks the bank when a customer says they've paid. */ paymentReviewEmails: string[] };
+  notifications: { /** Customer emails sent without anyone choosing to. Everything else is a "Notify customer" button. */ autoKinds: string[]; staffEmails: string[]; notifyPreparation: boolean; invoiceReadyEmail: boolean; /** Who checks the bank when a customer says they've paid. */ paymentReviewEmails: string[] };
   /** Stock section housekeeping (starter items are added once). */
   stock: { seeded: boolean };
   customerForm: { enabled: boolean; intro: string; confirmationMessage: string; showPrices: boolean; terms: string; /** Shown when choosing a date. */ noticeNote: string; /** Who gets an email for every online order. */ notifyEmails: string[]; /** Email the customer a copy of their order when they give an address. */ emailCustomer: boolean; /** Tells customers that order updates come by email and delivery is arranged on WhatsApp. */ emailNote: string };
   /** Brand kit: logo (data URL), generated square app icons, and the main brand colour. */
+  /** The festive look on the public pages, until this moment (see domain/seasonal.ts). */
+  festive: { enabled: boolean; until: string | null };
   /** The product pop-up (see domain/showcase.ts). Off until the farm sets one up. */
   showcase: { enabled: boolean; product_id: string | null; sale_option: string | null; badge: string; headline: string; blurb: string; image: string | null; starts: string | null; ends: string | null; surfaces: { home: boolean; order: boolean }; version: number };
   /** People who may not order or sign in on the website (see domain/blocklist.ts). */
@@ -189,7 +191,7 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
     ],
   },
   retention: { remindersEnabled: true, reminderDays: 14, feedbackEnabled: true },
-  notifications: { staffEmails: [], notifyPreparation: false, invoiceReadyEmail: true, paymentReviewEmails: ['Sharonm@Imagine.co.za'] },
+  notifications: { autoKinds: ['order_confirmed'], staffEmails: [], notifyPreparation: false, invoiceReadyEmail: true, paymentReviewEmails: ['Sharonm@Imagine.co.za'] },
   content: {
     aboutIntro: 'Terram Farm raises beef and lamb on our family farm, and prepares and packs it for local families from our farmhouse shop.',
     aboutSections: [
@@ -219,7 +221,8 @@ export const DEFAULT_SETTINGS: BusinessSettings = {
       'A delivery fee may apply depending on distance; we’ll confirm it with you.',
     ].join('\n'),
   },
-  showcase: { enabled: false, product_id: null, sale_option: null, badge: 'Product of the week', headline: '', blurb: '', image: null, starts: null, ends: null, surfaces: { home: true, order: true }, version: 0 },
+  festive: { enabled: false, until: null },
+  showcase: { enabled: false, product_id: null, sale_option: null, badge: 'Product of the month', headline: '', blurb: '', image: null, starts: null, ends: null, surfaces: { home: true, order: true }, version: 0 },
   // Empty by default: blocked people are entered in Settings → Blocked customers (kept in the database, not in the code)
   blocklist: { entries: [] },
   brand: { logo: null, icon192: null, icon512: null, primary: DEFAULT_BRAND_COLOUR, showName: true, version: 0 },

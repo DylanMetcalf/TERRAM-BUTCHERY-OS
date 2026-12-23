@@ -129,6 +129,7 @@ export function parseSaleOptions(v: unknown): SaleOption[] {
 }
 
 export function rands(cents: number | null | undefined, currency = 'ZAR'): string {
+  if (cents != null && cents < 0) return `−${rands(-cents, currency)}`;
   if (cents == null) return '—';
   const symbol = currency === 'ZAR' ? 'R' : currency;
   return `${symbol}${(cents / 100).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

@@ -10,6 +10,7 @@ import { dateTime, formatMoney, longDate } from '../lib/format';
 import { REORDER_KEY, rememberOrder } from '../lib/customer';
 import { CommunityCard, GoogleReviewCard, InstagramCard } from '../components/Social';
 import { useTrackPage } from '../lib/track';
+import { APPROX_NOTE, APPROX_TITLE } from '../../../shared/wording';
 
 /**
  * The customer's own order page, opened from the signed link in their emails. It shows where the
@@ -166,11 +167,12 @@ export default function CustomerOrderPage() {
               </div>
             )}
             {m.delivery_fee_cents > 0 && <div className="flex justify-between px-4 py-3 text-[14px]"><span>Delivery fee</span><span className="tabular">{formatMoney(m.delivery_fee_cents, cur)}</span></div>}
+            {!!m.adjustment_cents && m.final_cents != null && <div className="flex justify-between gap-3 px-4 py-3 text-[14px]"><span className="min-w-0 break-words">{m.adjustment_label}</span><span className="tabular">{formatMoney(m.adjustment_cents, cur)}</span></div>}
             <div className="space-y-1 px-4 py-3">
               {total != null && <div className="flex items-baseline justify-between text-[15.5px]"><span className="text-ink-2">{totalLabel}</span><b className="tabular">{formatMoney(total, cur)}</b></div>}
               {m.paid_cents > 0 && <div className="flex justify-between text-[14px] text-field"><span>Paid</span><span className="tabular">{formatMoney(m.paid_cents, cur)}</span></div>}
               {m.paid_cents > 0 && m.balance_cents != null && <div className="flex justify-between text-[14px]"><span>Balance</span><b className="tabular">{formatMoney(m.balance_cents, cur)}</b></div>}
-              {m.final_cents == null && !m.estimate_is_exact && <p className="text-[12.5px] text-ink-3">Weighed items are priced on their final weight once packed.</p>}
+              {!o.payment?.finalized && !o.cancelled && <p className="pt-1 text-[13.5px] text-ochre"><b>{APPROX_TITLE}.</b> {APPROX_NOTE}</p>}
             </div>
           </Card>
         </section>

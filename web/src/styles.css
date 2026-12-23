@@ -124,6 +124,9 @@
   --animate-drawer: drawer 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
+@keyframes bulb { 0%, 100% { opacity: 1; } 50% { opacity: 0.45; } }
+.festive-bulb { animation: bulb 2.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .festive-bulb { animation: none; } }
 @keyframes rise {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: none; }

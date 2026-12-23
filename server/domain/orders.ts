@@ -100,6 +100,10 @@ export interface OrderItem {
   cut_at: string | null;
   packed_at: string | null;
   packed_weight_g: number | null;
+  /** A line total set by hand on the invoice (null = weight × price). */
+  line_override_cents: number | null;
+  /** The normal price, kept when this line's price was edited for this order. */
+  original_unit_price_cents: number | null;
   /** Price per unit agreed for this line (snapshot, surcharge included). */
   price_cents: number | null;
   price_unit: 'kg' | 'each' | null;
@@ -165,6 +169,9 @@ export interface OrderSummary {
   delivery_arrangement: 'standard' | 'custom' | 'separate' | 'collection' | null;
   released_unpaid_at: string | null;
   released_unpaid_reason: string | null;
+  /** One labelled discount (negative) or extra on the invoice. */
+  price_adjustment_cents: number | null;
+  price_adjustment_label: string | null;
   payment_waived_at: string | null;
   status_changed_at: string;
   created_at: string;
@@ -247,6 +254,8 @@ export function mapItem(r: any): OrderItem {
     cut_at: r.cut_at,
     packed_at: r.packed_at,
     packed_weight_g: r.packed_weight_g,
+    line_override_cents: r.line_override_cents ?? null,
+    original_unit_price_cents: r.original_unit_price_cents ?? null,
     price_cents: r.price_cents,
     price_unit: r.price_unit,
     surcharge_pct: r.surcharge_pct ?? null,
@@ -384,14 +393,14 @@ function insertItem(orderId: string, v: ValidatedItem, sort: number): string {
  * Final total exists only when every line has a final price (fixed packs, or weighed when packed).
  */
 export function recomputeTotals(orderId: string) {
-  const items = db().prepare("SELECT id, pricing, est_cents, unit_price_cents, price_unit_snap, packed_weight_g FROM order_items WHERE order_id = ? AND status = 'active'").all(orderId) as any[];
-  const order = db().prepare('SELECT delivery_fee_cents FROM orders WHERE id = ?').get(orderId) as { delivery_fee_cents: number | null } | undefined;
+  const items = db().prepare("SELECT id, pricing, est_cents, unit_price_cents, price_unit_snap, packed_weight_g, line_override_cents FROM order_items WHERE order_id = ? AND status = 'active'").all(orderId) as any[];
+  const order = db().prepare('SELECT delivery_fee_cents, price_adjustment_cents FROM orders WHERE id = ?').get(orderId) as { delivery_fee_cents: number | null; price_adjustment_cents: number | null } | undefined;
   if (!order) return;
   const fee = order.delivery_fee_cents ?? 0;
   let allFinal = items.length > 0;
-  let finalSum = fee;
+  let finalSum = fee + (order.price_adjustment_cents ?? 0);
   for (const it of items) {
-    const f = finalLine({ pricing: it.pricing, est_cents: it.est_cents, unit_price_cents: it.unit_price_cents, price_unit: it.price_unit_snap, packed_weight_g: it.packed_weight_g });
+    const f = it.line_override_cents ?? finalLine({ pricing: it.pricing, est_cents: it.est_cents, unit_price_cents: it.unit_price_cents, price_unit: it.price_unit_snap, packed_weight_g: it.packed_weight_g });
     db().prepare('UPDATE order_items SET final_cents = ? WHERE id = ?').run(f, it.id);
     if (f == null) allFinal = false;
     else finalSum += f;
@@ -404,7 +413,7 @@ export function recomputeTotals(orderId: string) {
 
 /** Price summary for an order, as staff and the customer see it. */
 export function orderMoney(orderId: string) {
-  const o = db().prepare('SELECT estimated_total_cents, confirmed_total_cents, final_total_cents, amount_paid_cents, delivery_fee_cents FROM orders WHERE id = ?').get(orderId) as any;
+  const o = db().prepare('SELECT estimated_total_cents, confirmed_total_cents, final_total_cents, amount_paid_cents, delivery_fee_cents, price_adjustment_cents, price_adjustment_label FROM orders WHERE id = ?').get(orderId) as any;
   const items = db().prepare("SELECT pricing, est_cents FROM order_items WHERE order_id = ? AND status = 'active'").all(orderId) as any[];
   const t = totalOf(items.map((i) => ({ pricing: i.pricing, cents: i.est_cents })), o?.delivery_fee_cents ?? 0);
   const fin = db().prepare('SELECT total_cents FROM order_finalizations WHERE order_id = ? AND superseded_at IS NULL ORDER BY version DESC LIMIT 1').get(orderId) as { total_cents: number } | undefined;
@@ -416,6 +425,8 @@ export function orderMoney(orderId: string) {
     lines_priced_on_weight: t.pendingLines + items.filter((i) => i.pricing === 'estimate').length,
     confirmed_cents: o?.confirmed_total_cents ?? null,
     final_cents: o?.final_total_cents ?? null,
+    adjustment_cents: o?.price_adjustment_cents ?? null,
+    adjustment_label: o?.price_adjustment_label ?? null,
     delivery_fee_cents: o?.delivery_fee_cents ?? null,
     paid_cents: o?.amount_paid_cents ?? 0,
     /** The locked, finalized amount (null until final weighing is done). */
@@ -793,8 +804,8 @@ export function updateItem(itemId: string, patch: ItemPatch, actor: Actor, ctx: 
     const unit = keepUnit ? before.price_cents : qt.unit_price_cents;
     const q = priceLine({ qty: v.qty, unitPriceCents: unit, priceUnit: keepUnit ? before.price_unit : qt.price_unit, saleKind: v.sale_option?.kind ?? null, pieceGrams: pieceGramsFor(v) });
     db()
-      .prepare('UPDATE order_items SET sale_option = ?, sale_option_kind = ?, product_name_snap = ?, unit_price_cents = ?, price_unit_snap = ?, surcharge_pct = ?, pricing = ?, est_cents = ?, weight_pref = ? WHERE id = ?')
-      .run(v.sale_option?.label ?? null, v.sale_option?.kind ?? null, v.product.customer_name, unit, keepUnit ? before.price_unit : qt.price_unit, keepUnit ? before.surcharge_pct : qt.surcharge_pct, q.pricing, q.cents, v.weight_pref ? JSON.stringify(v.weight_pref) : null, itemId);
+      .prepare('UPDATE order_items SET sale_option = ?, sale_option_kind = ?, product_name_snap = ?, unit_price_cents = ?, price_unit_snap = ?, surcharge_pct = ?, pricing = ?, est_cents = ?, weight_pref = ?, line_override_cents = NULL, original_unit_price_cents = CASE WHEN ? THEN original_unit_price_cents ELSE NULL END WHERE id = ?')
+      .run(v.sale_option?.label ?? null, v.sale_option?.kind ?? null, v.product.customer_name, unit, keepUnit ? before.price_unit : qt.price_unit, keepUnit ? before.surcharge_pct : qt.surcharge_pct, q.pricing, q.cents, v.weight_pref ? JSON.stringify(v.weight_pref) : null, keepUnit ? 1 : 0, itemId);
     recomputeTotals(order.id);
     const warn = physicalChange ? productionWarning(order) : null;
     addEvent(
@@ -1035,7 +1046,7 @@ export function setItemWeight(itemId: string, weightG: number | null, actor: Act
   if (weightG != null && (!Number.isFinite(weightG) || weightG <= 0 || weightG > 500000)) throw badRequest('That weight is not valid.');
   if ((it.packed_weight_g ?? null) === weightG) return it;
   tx(() => {
-    db().prepare('UPDATE order_items SET packed_weight_g = ?, updated_at = ? WHERE id = ?').run(weightG, now(), itemId);
+    db().prepare('UPDATE order_items SET packed_weight_g = ?, line_override_cents = NULL, updated_at = ? WHERE id = ?').run(weightG, now(), itemId);
     recomputeTotals(o.id);
     addEvent(o.id, 'item_weighed', weightG ? `${it.product_name} weighed at ${(weightG / 1000).toLocaleString('en-ZA', { maximumFractionDigits: 3 })} kg${it.packed_weight_g ? ` (was ${(it.packed_weight_g / 1000).toLocaleString('en-ZA', { maximumFractionDigits: 3 })} kg)` : ''}` : `${it.product_name}: weight cleared`, actor, { item_id: itemId, before: it.packed_weight_g, after: weightG });
   });

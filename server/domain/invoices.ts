@@ -115,7 +115,7 @@ export function updateInvoiceRequest(orderId: string, u: InvoiceUpdate, actor: A
         cta: { label: hasFile ? 'Download my invoice' : 'View my order', url: orderUrl(orderId, hasFile ? '#invoice' : '') },
         closing: signOff(),
       });
-      notify({ key: `invoice_ready:${orderId}:${to}`, kind: 'invoice_ready', audience: 'customer', to: [...new Set(to2)], ...e, orderId, customerId: c.customerId });
+      notify({ key: `invoice_ready:${orderId}:${to}`, kind: 'invoice_ready', audience: 'customer', manual: true, to: [...new Set(to2)], ...e, orderId, customerId: c.customerId });
     }
   }
   publish(['orders'], { orderId });
@@ -187,7 +187,7 @@ export function sendInvoiceNotification(orderId: string, actor: Actor) {
   if (!to.length) throw badRequest('This order has no email address to send the invoice to.');
   const n = (db().prepare("SELECT COUNT(*) n FROM notifications WHERE order_id = ? AND kind = 'invoice_ready'").get(orderId) as { n: number }).n;
   const e = invoiceEmail(orderId);
-  notify({ key: `invoice_ready:${orderId}:${f.id}:${n}`, kind: 'invoice_ready', audience: 'customer', to, ...e, orderId, customerId: c.customerId });
+  notify({ key: `invoice_ready:${orderId}:${f.id}:${n}`, kind: 'invoice_ready', audience: 'customer', manual: true, to, ...e, orderId, customerId: c.customerId });
   db().prepare("UPDATE orders SET invoice_status = 'sent', invoice_sent_at = ? WHERE id = ?").run(now(), orderId);
   addEvent(orderId, 'invoice_sent', `Invoice notification ${n ? 'sent again' : 'sent'} to ${to.join(', ')}`, actor, { file_id: f.id, resend: n });
   publish(['orders'], { orderId });

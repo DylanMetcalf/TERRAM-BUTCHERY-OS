@@ -1,12 +1,12 @@
 // Checks every screen at phone, tablet and desktop widths for anything running off the right edge.
 import { chromium } from 'playwright-core';
-const base = 'http://localhost:8092';
+const base = process.env.BASE ?? 'http://localhost:8092';
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 const widths = (process.env.WIDTHS ?? '390,768,1024,1280,1440').split(',').map(Number);
 const login = async (p) => { await p.goto(base + '/login'); await p.fill('#email', 'dylan@terram.test'); await p.fill('#password', 'butchery123'); await p.click('button[type=submit]'); await p.waitForTimeout(1000); };
 let paths = ['/', '/orders', '/cutting', '/packing', '/fulfilment', '/customers', '/products', '/stock', '/stock?tab=plan', '/stock?tab=items', '/stock?tab=purchases', '/stock?tab=suppliers', '/exceptions', '/intelligence', '/reports', '/settings', '/devices', '/orders/new', '/import', '/invoices', '/settings?tab=payments', '/settings?tab=messages', '/orders?view=awaiting_payment', '/order', '/account', '/help', '/orders?view=weighing', '/settings?tab=help', '/about', '/faq', '/orders?view=stage_new', '/orders?view=unpaid_released', '/settings?tab=website', '/settings?tab=orders', '/products?review=1', '/fulfilment?tab=history', '/orders?view=stage_processing'];
 let problems = 0;
-for (const w of widths) {
+await Promise.all(widths.map(async (w) => {
   const ctx = await b.newContext({ viewport: { width: w, height: 900 }, isMobile: w < 500 });
   const p = await ctx.newPage();
   await login(p);
@@ -35,6 +35,6 @@ for (const w of widths) {
     if (r.sw > w || r.out.length) { problems++; console.log(`✗ ${w}px ${path} scrollWidth=${r.sw}\n  ${r.out.join('\n  ')}`); }
   }
   await ctx.close();
-}
+}));
 console.log(problems ? `${problems} problems` : 'No overflow at any width');
 await b.close();

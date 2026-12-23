@@ -55,6 +55,8 @@ import { body, CreateOrderSchema, ItemSchema, OrderPatchSchema, QtySchema, PrepS
 import { json } from '../db/db.js';
 import { AppError } from '../lib/errors.js';
 import { audit } from '../services/audit.js';
+import { invoiceEditBlocker, saveInvoiceEdit } from '../domain/invoice-edit.js';
+import { notifyCustomer, notifyOptions } from '../domain/notify-customer.js';
 import { blockedForStaff } from '../domain/blocklist.js';
 
 const r = new Hono<Env>();
@@ -230,6 +232,7 @@ r.get('/:id', requirePerm('orders.read'), (c) => {
     notifications: listNotifications({ orderId: order.id, limit: 50 }),
     confirmation_problems: ['review', 'needs_clarification', 'on_hold'].includes(order.status) ? confirmationProblems(order.id) : [],
     finalization: latestFinalization(order.id),
+    invoice_edit_blocker: can(role, 'payments.write') ? invoiceEditBlocker(order.id) : 'Only a manager can edit prices.',
     finalization_history: finalizationHistory(order.id),
     finalization_problems: order.status === 'packed' && !order.finalized_at ? finalizationProblems(order.id) : [],
     declarations: db().prepare('SELECT d.*, u.name AS reviewed_by_name FROM payment_declarations d LEFT JOIN users u ON u.id = d.reviewed_by WHERE d.order_id = ? ORDER BY d.created_at DESC').all(order.id),
@@ -296,6 +299,23 @@ r.post('/:id/finalize', requirePerm('orders.write'), async (c) => {
   const input = await body(c, z.object({ packs_confirmed: z.boolean().default(false) }));
   const fin = finalizeOrder(c.req.param('id'), actorOf(c), { packsConfirmed: input.packs_confirmed });
   return c.json({ finalization: fin });
+});
+
+// Invoice editing (this order only) and the one "Notify customer" step
+r.put('/:id/invoice-edit', requirePerm('payments.write'), async (c) => {
+  const cents = (min: number, max: number) => z.number().int().min(min).max(max);
+  const input = await body(c, z.object({
+    lines: z.array(z.object({ item_id: z.string().max(64), weight_g: cents(1, 500_000).nullable().optional(), unit_price_cents: cents(0, 10_000_000).nullable().optional(), line_cents: cents(0, 100_000_000).nullable().optional() })).min(1).max(200),
+    delivery_fee_cents: cents(0, 10_000_000),
+    adjustment_cents: cents(-100_000_000, 100_000_000).default(0),
+    adjustment_label: z.string().trim().max(60).default(''),
+  }));
+  return c.json({ order: saveInvoiceEdit(c.req.param('id'), input, actorOf(c)) });
+});
+r.get('/:id/notify', requirePerm('orders.write'), (c) => c.json(notifyOptions(c.req.param('id'))));
+r.post('/:id/notify', requirePerm('orders.write'), rateLimit('notify-customer', 60, 10 * 60_000), async (c) => {
+  const input = await body(c, z.object({ kind: z.enum(['payment', 'change', 'preparing', 'packed', 'out', 'delivered', 'payment_received', 'timeframe', 'cancelled', 'custom']), email: z.boolean(), whatsapp: z.boolean(), text: z.string().max(3000).default('') }));
+  return c.json(notifyCustomer(c.req.param('id'), input, actorOf(c)));
 });
 
 r.post('/:id/reopen-final', requirePerm('payments.write'), async (c) => {

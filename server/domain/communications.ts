@@ -23,6 +23,7 @@ export const NOTIFICATION_KIND_LABEL: Record<string, string> = {
   payment_received: 'Payment received',
   invoice_ready: 'Invoice notification',
   payment_reminder: 'Payment reminder',
+  order_update: 'Message from us',
   declaration_rejected: 'Payment not received',
   proof_rejected: 'Proof not accepted',
   status_changed: 'Status update',

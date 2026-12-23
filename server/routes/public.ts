@@ -21,6 +21,7 @@ import { onOrderReceived } from '../domain/lifecycle.js';
 import { listProducts, prepGroups, requireProduct, type Product } from '../domain/products.js';
 import { body, PublicOrderSchema } from '../http/schemas.js';
 import { rateLimit } from '../http/security.js';
+import { activeFestive } from '../domain/seasonal.js';
 import { activeShowcase } from '../domain/showcase.js';
 import { HIT_PAGES, recordHit } from '../domain/analytics.js';
 import { BLOCKED_MESSAGE, blockedEntry, contactBlocked, recordBlockedAttempt } from '../domain/blocklist.js';
@@ -39,9 +40,10 @@ r.get('/info', (c) => {
     business: { name: s.business.name, tagline: s.business.tagline, phone: s.business.phone, email: s.business.email, address: s.business.address, instagramUrl: s.business.instagramUrl || null, googleReviewUrl: s.business.googleReviewUrl || null, facebookUrl: s.business.facebookUrl || null },
     delivery: deliveryInfo(),
     showcase: activeShowcase(publicProduct),
+    festive: activeFestive(),
     content: { aboutIntro: s.content.aboutIntro, aboutSections: s.content.aboutSections, communityNote: s.content.communityNote, socialPopup: s.content.socialPopup !== false, announcement: s.content.announcement?.enabled && s.content.announcement.title.trim() ? { title: s.content.announcement.title, body: s.content.announcement.body } : null },
     // Only what the order form needs — never the internal email recipients or banking details
-    form: { enabled: s.customerForm.enabled, intro: s.customerForm.intro, confirmationMessage: s.customerForm.confirmationMessage, showPrices: s.customerForm.showPrices, terms: s.customerForm.terms, noticeNote: s.customerForm.noticeNote, emailNote: s.customerForm.emailNote, deliveryDayNote: s.fulfilment.deliveryDayNote, leadTime: s.orders.leadTimeText, packagingNote: PACKAGING_NOTE, freshMaxHours: s.fulfilment.freshMaxHours },
+    form: { enabled: s.customerForm.enabled, intro: s.customerForm.intro, confirmationMessage: s.customerForm.confirmationMessage, showPrices: s.customerForm.showPrices, terms: s.customerForm.terms, noticeNote: s.customerForm.noticeNote, receivedEmail: s.customerForm.emailCustomer && s.notifications.autoKinds.includes('order_received'), emailNote: s.customerForm.emailNote, deliveryDayNote: s.fulfilment.deliveryDayNote, leadTime: s.orders.leadTimeText, packagingNote: PACKAGING_NOTE, freshMaxHours: s.fulfilment.freshMaxHours },
     fulfilment: { collectionDays: s.fulfilment.collectionDays, deliveryDays: s.fulfilment.deliveryDays, deliveryEnabled: s.fulfilment.deliveryEnabled, collectionHours: s.fulfilment.collectionHours, collectionPlace: s.fulfilment.collectionPlace, collectionAddress: s.fulfilment.collectionAddress, deliveryNotes: s.fulfilment.deliveryNotes, deliveryDayNote: s.fulfilment.deliveryDayNote, freeDeliveryKm: s.fulfilment.freeDeliveryKm, deliveryRatePerKmCents: s.fulfilment.deliveryRatePerKmCents, customerChooses: s.fulfilment.customerChooses, showDeliveryFees: s.fulfilment.showDeliveryFees },
     payments: { online: pm.online, eft: pm.eft, guidance: s.payments.guidance },
     // Help page: the farm's own answers, with live values (lead time, fresh/frozen threshold) filled in

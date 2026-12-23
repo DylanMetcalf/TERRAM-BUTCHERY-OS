@@ -132,8 +132,11 @@ if (await weighBtn.count()) {
   for (let i = 0; i < (await inputs.count()); i++) { await inputs.nth(i).fill('1.2'); await inputs.nth(i).press('Enter'); await p.waitForTimeout(400); }
   const packs = p.getByRole('dialog').getByText(/pack quantities above match/);
   if (await packs.count()) await packs.click();
-  await p.getByRole('button', { name: /Finalize & request payment/ }).click();
-  await p.getByRole('dialog').getByText(/Payment page link|Not yet/).first().waitFor();
+  await p.getByRole('button', { name: /Next: check invoice/ }).click();
+  await p.getByRole('button', { name: /Next: send to customer/ }).click();
+  await p.getByRole('radio', { name: /Don’t notify/ }).click();
+  await p.getByRole('button', { name: 'Finish without notifying' }).click();
+  await p.getByText('The customer wasn’t notified').first().waitFor();
   await p.keyboard.press('Escape');
 }
 const packedOrders = (await api('GET', '/api/orders?view=open&limit=200')).body.orders.filter((o) => o.status === 'packed');

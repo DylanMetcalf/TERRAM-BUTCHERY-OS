@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, ChevronRight, CalendarClock, Check, Minus, PackageCheck, Pencil, Plus, Receipt, Search, ShoppingBag, Store, Trash2, Truck, WifiOff, X } from 'lucide-react';
+import { Scale, AlertTriangle, ArrowLeft, ChevronRight, CalendarClock, Check, Minus, PackageCheck, Pencil, Plus, Receipt, Search, ShoppingBag, Store, Trash2, Truck, WifiOff, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ShowcasePopup } from '../components/ShowcasePopup';
@@ -18,6 +18,7 @@ import type { Qty, QuantityType } from '../lib/types';
 import { priceLine, withSurcharge, type OrderMethod, type Pricing, type WeightRange } from '../../../shared/pricing';
 import { validMobile } from '../../../shared/text';
 import { SiteFooter, SiteHeader } from '../components/SiteChrome';
+import { APPROX_NOTE, APPROX_TITLE } from '../../../shared/wording';
 
 /**
  * The customer order form. Products, sizes and prices come from the one central catalogue; the
@@ -403,12 +404,13 @@ export default function PublicOrder() {
           <h1 ref={doneHeading} tabIndex={-1} className="mt-6 font-display text-3xl font-semibold outline-none">Order received</h1>
           {done.number && <p className="mt-1 text-[15px] text-ink-3">Reference #{done.number}</p>}
           <p className="mt-4 text-[16px] leading-relaxed text-ink-2">{done.message}</p>
+          <ApproxNote className="mt-5 text-left" />
           <div className="mt-5 rounded-2xl bg-surface-2 p-4 text-left text-[14.5px] text-ink-2">
             <p><b className="text-ink">What happens next:</b> we check the products, quantities and availability, then confirm your order with an expected date.</p>
             <p className="mt-2">{info.form.leadTime}</p>
           </div>
           <div className="mt-3 rounded-2xl border border-line bg-surface p-4 text-left text-[14.5px] text-ink-2">
-            {done.email && <p>A copy is on its way to <b className="break-all text-ink">{done.email}</b>. If you can’t find it, check your spam folder.</p>}
+            {done.email && <p>{info.form.receivedEmail ? 'A copy is on its way to' : 'We’ll email you once we’ve confirmed your order, at'} <b className="break-all text-ink">{done.email}</b>. If you can’t find it, check your spam folder.</p>}
             {info.form.emailNote && <p className="mt-2">{info.form.emailNote}</p>}
             {info.form.deliveryDayNote && !done.collection && <p className="mt-2">{info.form.deliveryDayNote}</p>}
           </div>
@@ -486,8 +488,7 @@ export default function PublicOrder() {
   );
   const priceNote = (
     <p className="text-[12.5px] leading-relaxed text-ink-3">
-      {pricedOnWeight ? 'Weighed items are priced on their final weight, so the total may change a little. ' : ''}
-      You only pay once your order is packed and the final amount is known. {info.form.packagingNote}
+      <b className="text-ink-2">{APPROX_TITLE}</b> and are finalised at final weighing. You only pay once your order is packed and the final amount is known. {info.form.packagingNote}
     </p>
   );
 
@@ -523,7 +524,7 @@ export default function PublicOrder() {
       {recent && s.step === 0 && !hasProgress(s) && (
         <div className="mb-5 flex items-start gap-3 rounded-2xl border border-field/30 bg-field-soft p-4 text-[14.5px] text-field-soft-ink" role="status">
           <Check className="mt-0.5 size-5 shrink-0" />
-          <div className="min-w-0 flex-1"><b>Your order #{recent.number} was received.</b> We’ve emailed you a copy. <Link to={recent.url} className="font-semibold underline">View my order</Link></div>
+          <div className="min-w-0 flex-1"><b>Your order #{recent.number} was received.</b> {info.form.receivedEmail ? 'We’ve emailed you a copy.' : 'We’ll email you once we’ve confirmed it.'} <Link to={recent.url} className="font-semibold underline">View my order</Link></div>
         </div>
       )}
 
@@ -539,7 +540,8 @@ export default function PublicOrder() {
           )}
           <p className="mt-2 max-w-2xl text-[15.5px] text-ink-2">{info.form.intro}</p>
           <p className="mt-2 flex max-w-2xl items-start gap-2 text-[14px] text-ink-2"><CalendarClock className="mt-0.5 size-4 shrink-0 text-ink-3" />{info.form.leadTime}</p>
-          <ChangeOrderLink phone={info.business.phone} email={info.business.email} className="mt-2 text-[14px] font-medium text-brand underline-offset-2 hover:underline" />
+          <ApproxNote className="mt-4 max-w-2xl" />
+          <ChangeOrderLink phone={info.business.phone} email={info.business.email} className="mt-3 text-[14px] font-medium text-brand underline-offset-2 hover:underline" />
           <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[14px]">
             <Link to="/account" className="font-medium text-brand underline-offset-2 hover:underline">See your past orders</Link>
             <Link to="/help" className="font-medium text-brand underline-offset-2 hover:underline">How ordering & payment work</Link>
@@ -773,6 +775,7 @@ export default function PublicOrder() {
       {s.step === 3 && (
         <div className="mx-auto max-w-lg animate-rise pb-28">
           <h1 className="font-display text-[28px] font-semibold">Check your order</h1>
+          <ApproxNote className="mt-4" />
           {priceCheck.isPending && <p className="mt-2 flex items-center gap-2 text-[13.5px] text-ink-3"><Spinner className="size-4" />Checking today’s prices and availability…</p>}
           {quoteProblems.length > 0 && (
             <div className="mt-4 flex gap-3 rounded-xl bg-danger-soft px-4 py-3 text-[14px] text-danger-soft-ink" role="alert">
@@ -839,7 +842,7 @@ export default function PublicOrder() {
               <ul className="mt-2 list-disc space-y-1.5 pl-5 text-[14px] text-ink-2">{terms.map((t) => <li key={t}>{t}</li>)}</ul>
               <label className="mt-4 flex items-start gap-3 text-[14.5px]">
                 <input type="checkbox" checked={!!s.accepted} onChange={(e) => { set({ accepted: e.target.checked }); setError(null); }} className="mt-0.5 size-5 shrink-0 accent-[var(--brand)]" />
-                <span>I confirm this order is correct and understand it is only confirmed once {info.business.name} accepts it.</span>
+                <span>I confirm this order is correct. I understand that all amounts are approximate and are finalised at final weighing, and that my order is only confirmed once {info.business.name} accepts it.</span>
               </label>
             </Card>
           )}
@@ -1004,6 +1007,16 @@ function Stepper({ value, onChange, min = 1, max = 99, label }: { value: number;
   );
 }
 
+/** The one thing nobody may miss before ordering: amounts are approximate until final weighing. */
+function ApproxNote({ className }: { className?: string }) {
+  return (
+    <div className={cx('flex items-start gap-3 rounded-2xl border border-ochre/40 bg-ochre-soft px-4 py-3 text-[14px] leading-relaxed text-ochre-soft-ink', className)} role="note">
+      <Scale className="mt-0.5 size-5 shrink-0" />
+      <p><b>{APPROX_TITLE}.</b> {APPROX_NOTE}</p>
+    </div>
+  );
+}
+
 function AddSheet({ family: allFamily, start, line, existing, onAdd, onRemove, onClose, currency }: { family: CatProduct[]; start: CatProduct; line?: Line; existing: Line[]; onAdd: (l: Line) => void; onRemove: (key: string) => void; onClose: () => void; currency: string }) {
   // A heading-only parent (e.g. Brisket) isn't orderable itself: the customer picks one of its variations
   const family = allFamily.filter((f) => !(f.group_only && allFamily.length > 1));
@@ -1084,6 +1097,7 @@ function AddSheet({ family: allFamily, start, line, existing, onAdd, onRemove, o
             </div>
           </Field>
         )}
+        {method !== 'custom' && <p className="flex items-start gap-2 text-[13.5px] text-ochre"><Scale className="mt-0.5 size-4 shrink-0" />Approximate amount. Your final weight and price are set at final weighing.</p>}
         {method === 'custom' ? (
           <p className="rounded-xl bg-surface-2 px-4 py-3 text-[14.5px] text-ink-2">This is made to order. Tell us what you’d like under <b>Special requests</b> and we’ll confirm the details and price with you.</p>
         ) : usesOptions ? (
