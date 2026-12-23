@@ -82,7 +82,7 @@ export function SiteHeader({ subtitle, width = 'max-w-5xl', right }: { subtitle?
         </nav>
       )}
     </header>
-    {info?.festive && !/^\/(o|pay)\//.test(loc.pathname) && <FestiveStrip until={info.festive.until} />}
+    {info?.festive && !/^\/(o|pay)\//.test(loc.pathname) && <FestiveStrip />}
     </>
   );
 }
