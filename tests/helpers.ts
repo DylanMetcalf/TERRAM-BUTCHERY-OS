@@ -1,6 +1,6 @@
 import { openDatabase, setDb } from '../server/db/db';
 import { invalidateProducts, listProducts, seedCatalogue } from '../server/domain/products';
-import { clearSettingsCache } from '../server/services/settings';
+import { clearSettingsCache, updateSettings } from '../server/services/settings';
 import { resetLinkSecret } from '../server/services/links';
 import { createUser } from '../server/domain/users';
 import { buildApp } from '../server/app';
@@ -9,13 +9,17 @@ import type { Role } from '../shared/permissions';
 import { TEST_CATALOGUE } from './fixtures/test-catalogue';
 
 /** Fresh in-memory database with the generic test dictionary (or Terram's real one). */
-export function freshDb(catalogue: 'test' | 'terram' = 'test') {
+const ALL_KINDS = ['order_received', 'order_confirmed', 'order_cutting', 'order_ready', 'order_out_for_delivery', 'order_completed', 'order_cancelled', 'timeframe_changed', 'payment_requested', 'payment_verified', 'proof_received', 'proof_rejected', 'declaration_rejected', 'payment_withdrawn', 'payment_declared', 'amendment_proposed', 'reorder_reminder', 'invoice_ready'];
+export function freshDb(catalogue: 'test' | 'terram' = 'test', opts: { defaults?: boolean } = {}) {
   const db = openDatabase(':memory:');
   setDb(db);
   invalidateProducts();
   clearSettingsCache();
   resetLinkSecret();
   seedCatalogue(catalogue === 'test' ? TEST_CATALOGUE : undefined);
+  // The live default sends one automatic customer email (order confirmed). Tests of the individual email
+  // templates switch every kind on; `defaults` keeps the real default (see tests/invoice-notify.test.ts).
+  if (!opts.defaults) updateSettings('notifications', { autoKinds: ALL_KINDS }, null);
   return db;
 }
 

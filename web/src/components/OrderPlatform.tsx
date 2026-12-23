@@ -2,7 +2,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Ban, CalendarClock, Check, Copy, ExternalLink, FileText, Mail, Plus, RotateCcw, Send, X } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ItemEditor, type ItemDraft } from './ItemEditor';
-import { DeclarationsList, PaymentRequestSheet } from './FinalWeighing';
+import { DeclarationsList } from './FinalWeighing';
+import { NotifySheet } from './InvoiceFlow';
 import { Badge, Button, Card, cx, Field, Input, KeyValue, SectionTitle, Select, Sheet, Textarea, useToast, type Tone } from './ui';
 import { api, ApiError } from '../lib/api';
 import { addDays, dateTime, formatMoney, longDate, todayYmd } from '../lib/format';
@@ -119,7 +120,7 @@ export function TimeframeSheet({ order, open, onClose }: { order: OrderSummary; 
   const save = useMutation({
     mutationFn: () => api.post(`/api/orders/${order.id}/timeframe`, { expected_from: from, expected_to: to && to !== from ? to : null, reason }),
     onSuccess: () => {
-      a.done('Timeframe updated. The customer has been emailed.');
+      a.done('Expected date updated. Use “Notify customer” to tell them.');
       onClose();
     },
     onError: a.fail,
@@ -206,9 +207,9 @@ export function PaymentPanel({ orderId, payment, declarations = [], finalized, c
         {canWrite && !['paid', 'waived'].includes(payment.state) && (
           finalized && !payment.blocker ? (
             awaitingCheck ? (
-              <button type="button" className="text-[13px] font-medium text-ink-2 underline-offset-2 hover:underline" onClick={() => setSending(true)}>Payment request history / send again…</button>
+              <button type="button" className="text-[13px] font-medium text-ink-2 underline-offset-2 hover:underline" onClick={() => setSending(true)}>Notify customer…</button>
             ) : (
-              <Button full variant={payment.request ? 'secondary' : 'primary'} icon={payment.request ? <Mail className="size-4" /> : <Send className="size-4" />} onClick={() => setSending(true)}>{payment.request ? 'Payment request & history…' : 'Send payment request…'}</Button>
+              <Button full variant={payment.request ? 'secondary' : 'primary'} icon={payment.request ? <Mail className="size-4" /> : <Send className="size-4" />} onClick={() => setSending(true)}>{payment.request ? 'Send the payment link again…' : 'Send final amount & payment link…'}</Button>
             )
           ) : payment.blocker ? (
             <p className="text-[13px] text-ink-3">Payment request: {payment.blocker}</p>
@@ -248,7 +249,7 @@ export function PaymentPanel({ orderId, payment, declarations = [], finalized, c
       {recording && <RecordPaymentSheet orderId={orderId} due={payment.money.balance_cents} onClose={() => setRecording(false)} />}
       {reviewing && <ReviewProofSheet orderId={orderId} proof={reviewing} due={payment.money.balance_cents} onClose={() => setReviewing(null)} />}
       {checking && <PaymentCheckSheet orderId={orderId} due={payment.money.balance_cents} claimed={pendingDecl[0]?.amount_cents ?? pendingProofs[0]?.amount_claimed_cents ?? null} paidOn={pendingDecl[0]?.paid_on ?? null} reference={pendingDecl[0]?.payer_reference ?? null} onClose={() => setChecking(false)} />}
-      <PaymentRequestSheet orderId={orderId} open={sending} onClose={() => setSending(false)} />
+      {sending && <NotifySheet orderId={orderId} onClose={() => setSending(false)} />}
     </section>
   );
 }
@@ -579,7 +580,7 @@ function AmendmentSheet({ order, items, onClose }: { order: OrderSummary; items:
   const needsLine = kind === 'change_qty' || kind === 'replace_product';
   const ok = reason.trim() && (!needsLine || line) && (kind !== 'timeframe' || ymdOk(from)) && (kind !== 'other' || message.trim()) && (!['change_qty', 'remove_item', 'replace_product'].includes(kind) || item);
   return (
-    <Sheet open onClose={onClose} title="Suggest a change" subtitle="The customer is emailed and answers on their order page." footer={<Button full size="lg" variant="primary" disabled={!ok} loading={send.isPending} onClick={() => send.mutate()}>Send to the customer</Button>}>
+    <Sheet open onClose={onClose} title="Suggest a change" subtitle="They answer on their order page. Use “Notify customer” to let them know." footer={<Button full size="lg" variant="primary" disabled={!ok} loading={send.isPending} onClick={() => send.mutate()}>Send to the customer</Button>}>
       <div className="space-y-4">
         <Field label="What change?">
           <Select value={kind} onChange={(e) => { setKind(e.target.value as any); setLine(null); }}>

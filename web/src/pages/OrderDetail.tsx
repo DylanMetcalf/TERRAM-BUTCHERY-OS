@@ -23,7 +23,8 @@ import { primaryNextStep, SOURCE_LABEL, STATUS_LABEL, type OrderStatus } from '.
 import { ExceptionCard } from '../components/ExceptionCard';
 import { AmendmentsPanel, ConfirmSheet, CustomerLinkCard, ExpectedRow, InvoiceNotifySheet, InvoicePanel, NotificationList, PaymentPanel, TimeframeSheet } from '../components/OrderPlatform';
 import { CommunicationsPanel } from '../components/Communications';
-import { FinalizationCard, FinalWeighingSheet, PaymentRequestSheet, StorageBadge } from '../components/FinalWeighing';
+import { FinalizationCard, StorageBadge } from '../components/FinalWeighing';
+import { FinalStepsSheet, NotifySheet, type FinalStep } from '../components/InvoiceFlow';
 import { ItemEditor, type ItemDraft } from '../components/ItemEditor';
 import { FulfilmentLabel, SourceIcon, StageTrack, StatusPill } from '../components/order-bits';
 import { Badge, Button, Card, cx, ErrorState, Field, Input, KeyValue, LoadingBlock, SectionTitle, Segmented, Sheet, Textarea, useConfirm, useToast } from '../components/ui';
@@ -87,8 +88,8 @@ export default function OrderDetail() {
   const [showRaw, setShowRaw] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [timeframe, setTimeframe] = useState(false);
-  const [weighing, setWeighing] = useState(false);
-  const [requesting, setRequesting] = useState(false);
+  const [finalStep, setFinalStep] = useState<FinalStep | null>(null);
+  const [notifying, setNotifying] = useState(false);
   const [releasing, setReleasing] = useState(false);
   const [weighItem, setWeighItem] = useState<OrderItem | null>(null);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
@@ -176,7 +177,7 @@ export default function OrderDetail() {
   const today = todayYmd();
   /** The customer says they've paid (or sent proof): the next step is checking the bank, not asking again. */
   const awaitingCheck = !['paid', 'waived'].includes(data.order.payment_state ?? '') && ((data.declarations ?? []).some((d: any) => d.status === 'submitted') || (data.payment?.proofs ?? []).some((p: any) => p.status === 'submitted'));
-  const total: number | null = data.money?.final_cents != null ? data.money.final_cents - (data.money.delivery_fee_cents ?? 0) : active.reduce<number | null>((sum, i) => {
+  const total: number | null = data.money?.final_cents != null ? data.money.final_cents - (data.money.delivery_fee_cents ?? 0) - (data.money.adjustment_cents ?? 0) : active.reduce<number | null>((sum, i) => {
     const p = i.final_cents ?? i.est_cents ?? estimateLinePrice(i.qty, i.price_cents, i.price_unit);
     return sum == null || p == null ? null : sum + p;
   }, 0);
@@ -278,11 +279,11 @@ export default function OrderDetail() {
             <div className="flex-1"><StageTrack status={o.status} /></div>
             {o.status === 'packed' && (canWrite || canProduce) ? (
               !o.finalized_at ? (
-                <Button variant="primary" size="lg" icon={<Check className="size-5" />} className="sm:min-w-52" onClick={() => setWeighing(true)}>Final weighing</Button>
+                <Button variant="primary" size="lg" icon={<Check className="size-5" />} className="sm:min-w-52" onClick={() => setFinalStep('weigh')}>Final weighing</Button>
               ) : awaitingCheck ? (
                 <Button variant="primary" size="lg" icon={<Check className="size-5" />} className="sm:min-w-52" onClick={() => document.getElementById('payment-check')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Check payment</Button>
               ) : o.payment_state === 'not_requested' || o.payment_state === 'failed' ? (
-                <Button variant="primary" size="lg" icon={<Check className="size-5" />} className="sm:min-w-52" onClick={() => setRequesting(true)}>Send payment request</Button>
+                <Button variant="primary" size="lg" icon={<Check className="size-5" />} className="sm:min-w-52" onClick={() => setFinalStep('invoice')}>Check invoice & send</Button>
               ) : null
             ) : next && nextAllowed && (
               <Button variant={o.status === 'ready' || o.status === 'out_for_delivery' ? 'success' : 'primary'} size="lg" loading={move.isPending} disabled={blocked && ['confirmed', 'cutting'].includes(next.to)} onClick={() => (o.status === 'packing' || o.status === 'cut' ? navigate('/packing') : next.to === 'confirmed' && !o.confirmed_at ? setConfirming(true) : move.mutate({ to: next.to }))} icon={<Check className="size-5" />} className="sm:min-w-52">
@@ -290,9 +291,15 @@ export default function OrderDetail() {
               </Button>
             )}
           </div>
+          {canWrite && o.confirmed_at && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[13.5px] text-ink-2">
+              <span>Customers aren’t told about changes automatically.</span>
+              <Button size="sm" onClick={() => setNotifying(true)}>Notify customer…</Button>
+            </div>
+          )}
           {blocked && <p className="mt-3 text-[13.5px] text-brand">Answer the question{openEx.length > 1 ? 's' : ''} below before this order can be confirmed or cut.</p>}
           {o.status === 'needs_clarification' && !blocked && <p className="mt-3 text-[13.5px] text-ink-2">All questions are answered. Move it back to review when ready.</p>}
-          {o.status === 'packed' && !o.finalized_at && <p className="mt-3 text-[13.5px] text-ink-2">Packed. Next: final weighing — enter the actual weights, check the packs, then finalize the amount.</p>}
+          {o.status === 'packed' && !o.finalized_at && <p className="mt-3 text-[13.5px] text-ink-2">Packed. Next: enter the final weights, check the invoice, then choose how to tell the customer.</p>}
           {o.status === 'packed' && o.finalized_at && o.payment_state !== 'paid' && <p className="mt-3 text-[13.5px] text-ink-2">{awaitingCheck ? 'The customer says they’ve paid — check the bank, then use Confirm payment or Payment not received below.' : 'Finalized. The order is released for ' + (o.fulfilment_type === 'collection' ? 'collection' : 'delivery') + ' once payment is confirmed.'}</p>}
         </Card>
       )}
@@ -381,15 +388,21 @@ export default function OrderDetail() {
                   <span className="font-semibold tabular">{formatMoney(total)}</span>
                 </div>
               )}
-              {total != null && total > 0 && !!o.delivery_fee_cents && (
+              {total != null && total > 0 && (!!o.delivery_fee_cents || !!o.price_adjustment_cents) && (
                 <>
                   <div className="flex items-center justify-between border-t border-line bg-surface-2 px-5 py-2 text-[14px]">
                     <span className="text-ink-3">Delivery fee</span>
-                    <span className="tabular">{formatMoney(o.delivery_fee_cents)}</span>
+                    <span className="tabular">{formatMoney(o.delivery_fee_cents ?? 0)}</span>
                   </div>
+                  {!!o.price_adjustment_cents && data.money?.final_cents != null && (
+                    <div className="flex items-center justify-between gap-3 border-t border-line bg-surface-2 px-5 py-2 text-[14px]">
+                      <span className="min-w-0 break-words text-ink-3">{o.price_adjustment_label}</span>
+                      <span className="tabular">{formatMoney(o.price_adjustment_cents)}</span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between border-t border-line bg-surface-2 px-5 py-3 text-[14px]">
                     <span className="text-ink-3">Total</span>
-                    <span className="font-semibold tabular">{formatMoney(total + o.delivery_fee_cents)}</span>
+                    <span className="font-semibold tabular">{formatMoney(data.money?.final_cents ?? total + (o.delivery_fee_cents ?? 0))}</span>
                   </div>
                 </>
               )}
@@ -431,7 +444,7 @@ export default function OrderDetail() {
             </Card>
           </section>
 
-          <CommunicationsPanel orderId={o.id} canWrite={canWrite} canPay={can('payments.write')} hasInvoice={!!data.invoice?.file} invoiceSent={!!data.invoice?.sent_at} paymentReady={!!o.finalized_at && !['paid', 'waived'].includes(o.payment_state ?? '')} awaitingCheck={awaitingCheck} onInvoiceNotify={() => setInvoiceNotify(true)} />
+          <CommunicationsPanel orderId={o.id} canWrite={canWrite} canPay={can('payments.write')} hasInvoice={!!data.invoice?.file} invoiceSent={!!data.invoice?.sent_at} awaitingCheck={awaitingCheck} onInvoiceNotify={() => setInvoiceNotify(true)} />
 
           {can('system.health') && (data.notifications ?? []).length > 0 && (
             <details className="group">
@@ -524,7 +537,7 @@ export default function OrderDetail() {
             </section>
           )}
 
-          <FinalizationCard order={o} finalization={data.finalization} history={data.finalization_history ?? []} canReopen={can('payments.write')} />
+          <FinalizationCard order={o} finalization={data.finalization} history={data.finalization_history ?? []} canReopen={can('payments.write')} onOpenInvoice={canWrite && data.finalization && ['packed', 'ready', 'out_for_delivery'].includes(o.status) ? () => setFinalStep('invoice') : undefined} />
           <PaymentPanel orderId={o.id} payment={data.payment} declarations={data.declarations ?? []} finalized={!!o.finalized_at} canWrite={canWrite} canPay={can('payments.write')} />
           <InvoicePanel orderId={o.id} invoice={data.invoice} canWrite={canWrite} canPay={can('payments.write')} />
           {can('payments.write') && (
@@ -582,8 +595,8 @@ export default function OrderDetail() {
 
       <ItemEditor open={!!editing} onClose={() => setEditing(null)} initial={editing ? { product_id: editing.product_id, qty: editing.qty, preparation: editing.preparation, special_instructions: editing.special_instructions } : null} saving={saveItem.isPending} onSave={(d) => editing && saveItem.mutate({ itemId: editing.id, d })} title={editing?.product_name} />
       <ItemEditor open={adding} onClose={() => setAdding(false)} saving={saveItem.isPending} onSave={(d) => saveItem.mutate({ d })} title="Add item" />
-      <FinalWeighingSheet order={o} items={items} problems={data.finalization_problems ?? []} open={weighing} onClose={() => setWeighing(false)} onFinalized={() => { setWeighing(false); setRequesting(true); }} />
-      <PaymentRequestSheet orderId={o.id} open={requesting} onClose={() => setRequesting(false)} />
+      {finalStep && <FinalStepsSheet orderId={o.id} start={finalStep} onClose={() => setFinalStep(null)} />}
+      {notifying && <NotifySheet orderId={o.id} onClose={() => setNotifying(false)} />}
       {releasing && <ReleaseUnpaidSheet order={o} balance={data.money?.balance_cents ?? null} onClose={() => setReleasing(false)} />}
       {weighItem && <WeightSheet item={weighItem} order={o} onClose={() => setWeighItem(null)} onSaved={invalidate} />}
       {deliveryOpen && <DeliverySheet order={o} standardFee={data.delivery?.fee_cents ?? null} onClose={() => setDeliveryOpen(false)} onSaved={invalidate} />}

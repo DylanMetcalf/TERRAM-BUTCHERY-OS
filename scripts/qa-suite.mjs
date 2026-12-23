@@ -49,6 +49,30 @@ await api(staff, 'PUT', '/api/admin/settings/fulfilment', { customerChooses: tru
 const phone = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' });
 const c = await phone.newPage(); watch(c);
 
+await check('A festive lights, greeting and countdown show on the website, and not on payment or staff pages', async () => {
+  await c.goto(base + '/');
+  await c.getByText('Happy festive season from our family to yours').waitFor();
+  expect((await c.getByText(/Festive look ends in 2d 23h \d+m/).count()) === 1, 'countdown missing or wrong');
+  expect(await noSideScroll(c), 'sideways scroll with the festive strip');
+  if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/festive-home.png` });
+  await staff.goto(base + '/');
+  expect((await staff.getByText(/Festive look ends/).count()) === 0, 'festive strip shown to staff');
+});
+await check('B product of the month is Rib-Eye on the Bone, with today’s price, and opens on the order form', async () => {
+  const ad = c.getByRole('dialog', { name: 'Rib-Eye on the Bone' });
+  await ad.waitFor({ timeout: 9000 });
+  expect((await ad.getByText('Product of the month').count()) === 1, 'badge missing');
+  expect((await ad.getByText(/R\s?\d+[.,]\d\d · per kg/).count()) === 1, 'price missing');
+  if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/product-of-month.png` });
+  await ad.getByRole('link', { name: 'Order now' }).click();
+  await c.getByRole('dialog').getByRole('button', { name: /Add to order/ }).waitFor();
+  expect((await c.getByRole('dialog').getByText(/On the bone/i).count()) > 0, 'rib-eye on the bone did not open');
+  expect((await c.getByRole('dialog').getByText(/Approximate amount/).count()) === 1, 'approximate note missing when adding a product');
+  await c.keyboard.press('Escape');
+});
+const monthly = (await api(staff, 'GET', '/api/admin/settings')).body.settings.showcase;
+await api(staff, 'PUT', '/api/admin/settings/showcase', { ...monthly, enabled: false }); // the next checks need the page clear
+
 await check('1 home page loads with the Dullstroom banner and no sideways scroll', async () => {
   await c.goto(base + '/');
   await c.getByText('We are now open in Dullstroom!').waitFor();
@@ -120,9 +144,12 @@ await check('9 sending the order shows the confirmation with email, WhatsApp and
   await c.getByLabel('Delivery instructions').fill('Gate code 1234');
   await c.getByRole('button', { name: 'Continue' }).click();
   await c.getByRole('heading', { name: 'Check your order' }).waitFor();
+  expect((await c.getByText(/300 g may come out at 350 g/).count()) > 0, 'approximate-amounts note missing at review');
   await c.locator('input[type=checkbox]').last().check().catch(() => undefined);
   await c.getByRole('button', { name: 'Send order' }).click();
   await c.getByRole('heading', { name: 'Order received' }).waitFor();
+  expect((await c.getByText(/300 g may come out at 350 g/).count()) > 0, 'approximate-amounts note missing on the confirmation');
+  expect((await c.getByText(/A copy is on its way/).count()) === 0, 'promises a copy by email that is no longer sent');
   expect((await c.getByText(/sent by email/).count()) > 0, 'email note missing');
   expect((await c.getByText('Share the love').count()) > 0, 'share-the-love card missing');
   expect((await c.getByRole('heading', { name: 'Order received' }).evaluate((el) => el === document.activeElement)) === true, 'confirmation not focused');
@@ -195,9 +222,9 @@ await check('17 an order opens with its communications, WhatsApp and email previ
   const id = list.body.orders[0].id;
   await staff.goto(base + `/orders/${id}`);
   await staff.getByRole('heading', { name: 'Communications' }).waitFor();
-  await staff.getByRole('button', { name: 'WhatsApp message…' }).click();
-  await staff.getByRole('dialog').waitFor();
-  expect((await staff.getByRole('dialog').getByText(/WhatsApp/).count()) > 0, 'WhatsApp sheet empty');
+  await staff.getByRole('button', { name: 'Notify customer…' }).first().click();
+  await staff.getByRole('dialog', { name: /Notify customer/ }).or(staff.getByRole('dialog')).first().waitFor();
+  for (const n of ['Email', 'WhatsApp', 'Both', 'Don’t notify']) expect((await staff.getByRole('radio', { name: new RegExp('^' + n) }).count()) === 1, `${n} option missing`);
   await staff.keyboard.press('Escape');
 });
 await check('18 manager New order: the bottom bar is visible on a phone and typing in an order works', async () => {
@@ -264,6 +291,73 @@ await check('23 visits are counted anonymously and the sales report loads for ma
   await staff.getByText('Sales to date').waitFor();
   await staff.getByText('Website visits').waitFor();
   expect(await noSideScroll(staff), 'sideways scroll on Reports');
+});
+
+await check('24 weigh → invoice → send on a phone: edit the price per kg and the total, go back, then send on WhatsApp', async () => {
+  const m = await b.newContext({ viewport: { width: 390, height: 780 }, isMobile: true, hasTouch: true, storageState: await sctx.storageState() });
+  await m.route(/wa\.me|whatsapp\.com/, (r) => r.fulfill({ status: 200, contentType: 'text/html', body: 'whatsapp' }));
+  const p = await m.newPage(); watch(p);
+  await p.goto(base + '/');
+  await api(p, 'PUT', '/api/admin/settings/payments', { eftEnabled: true, accountHolder: 'Terram', bankName: 'FNB', accountNumber: '62000000001', branchCode: '250655' });
+  const prods = (await api(p, 'GET', '/api/products')).body.products;
+  const rib = prods.find((x) => /^Rib-?Eye on the Bone$/i.test(x.customer_name));
+  const made = await api(p, 'POST', '/api/orders', { customer: { name: 'Invoice Tester', phone: '082 555 6060', email: 'invoice.tester@example.com' }, status: 'confirmed', fulfilment_type: 'delivery', delivery_address: '7 Test Lane, Hoedspruit', items: [{ product_id: rib.id, qty: { kind: 'weight', count: null, weight_g: 1000 } }, await mince(p)] });
+  expect(made.status === 200 || made.status === 201, `order not created: ${JSON.stringify(made.body).slice(0, 100)}`);
+  const id = made.body.order.id;
+  for (const to of ['cutting', 'cut', 'packing']) await api(p, 'POST', `/api/orders/${id}/transition`, { to });
+  const items = (await api(p, 'GET', `/api/orders/${id}`)).body.items;
+  for (const i of items) await api(p, 'POST', `/api/items/${i.id}/packed`, { packed: true });
+  await api(p, 'POST', `/api/orders/${id}/pack`, {}); await api(p, 'POST', `/api/orders/${id}/transition`, { to: 'packed' });
+  await p.goto(base + `/orders/${id}`);
+  await p.getByRole('button', { name: 'Final weighing' }).click();
+  const w = p.getByLabel(/^Packed weight of/); await w.fill('1.2'); await w.press('Enter');
+  await p.getByText(/pack quantities above match/).click();
+  await p.getByRole('button', { name: /Next: check invoice/ }).click();
+  await p.getByRole('button', { name: 'Edit invoice' }).click();
+  await p.getByLabel(/^Price per kg of/).fill('200');
+  expect((await p.getByLabel(/^Line total of Rib/).inputValue()) === '240.00', 'line total did not follow the new price');
+  const before = Number(await p.getByLabel('Order total').inputValue());
+  await p.getByLabel('Order total').fill(String(before - 30));
+  await p.getByText(/Discount of R\s?30/).waitFor();
+  expect(await noSideScroll(p), 'sideways scroll while editing');
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/invoice-edit.png` });
+  await p.getByRole('button', { name: 'Save invoice' }).click();
+  await p.getByText('Invoice preview').waitFor();
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/invoice-preview.png` });
+  await p.getByRole('button', { name: 'Back', exact: true }).last().click();
+  await p.getByRole('dialog').getByText('Enter the final weights').waitFor();
+  await p.getByRole('button', { name: /Next: check invoice/ }).click();
+  await p.getByRole('button', { name: /Next: send to customer/ }).click();
+  await p.getByRole('radio', { name: /^Both/ }).click();
+  const text = await p.getByLabel('Message to the customer').inputValue();
+  expect(/Discount/.test(text) && text.replace(/[\s\u00a0]/g, '').includes((before - 30).toFixed(2).replace('.', ',')), `message does not show the edited invoice: ${text}`);
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/notify.png` });
+  await p.getByRole('radio', { name: /^WhatsApp/ }).click();
+  const [wa] = await Promise.all([m.waitForEvent('page'), p.getByRole('button', { name: 'Open WhatsApp', exact: true }).click()]);
+  await wa.waitForURL(/wa\.me\/27825556060/);
+  const pay = decodeURIComponent(wa.url()).match(/\/pay\/\S+/)[0];
+  await p.getByText(/Now press send in WhatsApp/).waitFor();
+  await c.goto(base + pay);
+  await c.getByText('Discount').waitFor();
+  expect((await c.locator('body').innerText()).replace(/[\s\u00a0]/g, '').includes((before - 30).toFixed(2).replace('.', ',')), 'payment page total differs from the invoice');
+  expect((await c.getByText(/Festive look ends/).count()) === 0, 'festive strip on the payment page');
+  await m.close();
+});
+await check('25 only the two allowed kinds of automatic email exist, and nothing was emailed by the website order', async () => {
+  const s = (await api(staff, 'GET', '/api/admin/settings')).body.settings;
+  expect(JSON.stringify(s.notifications.autoKinds) === '["order_confirmed"]', 'automatic list is not just “order confirmed”');
+  const id = (await api(staff, 'GET', '/api/orders?search=Suite%20Tester')).body.orders[0].id;
+  const n = (await api(staff, 'GET', `/api/orders/${id}`)).body.notifications.filter((x) => x.audience === 'customer');
+  expect(n.length === 0, `customer was emailed automatically: ${n.map((x) => x.kind).join(', ')}`);
+  await staff.goto(base + '/settings?tab=messages');
+  await staff.getByText('Automatic emails to customers').waitFor();
+});
+await check('26 the festive look disappears by itself when its time is up', async () => {
+  await api(staff, 'PUT', '/api/admin/settings/festive', { enabled: true, until: new Date(Date.now() + 1500).toISOString() });
+  await c.waitForTimeout(1800);
+  await c.goto(base + '/about');
+  await c.getByRole('heading', { level: 1 }).first().waitFor();
+  expect((await c.getByText(/festive/i).count()) === 0, 'still festive after the end time');
 });
 
 await b.close();

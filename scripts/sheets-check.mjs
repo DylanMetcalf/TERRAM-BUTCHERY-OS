@@ -1,5 +1,5 @@
 import { chromium } from 'playwright-core';
-const base = 'http://localhost:8092';
+const base = process.env.BASE ?? 'http://localhost:8092';
 const b = await chromium.launch({ executablePath: '/opt/pw-browsers/chromium' });
 let problems = 0;
 const check = async (p, label) => {
@@ -49,7 +49,7 @@ for (const w of [360, 390]) {
   await p.screenshot({ path: `${process.env.S}/weigh-${w}.png` });
   await p.keyboard.press('Escape');
   await p.getByRole('button', { name: 'Change' }).first().click().catch(() => undefined); await p.waitForTimeout(300); await check(p, `${w}px delivery sheet`); await p.keyboard.press('Escape');
-  await p.getByRole('button', { name: 'WhatsApp message…' }).click(); await p.waitForTimeout(400); await check(p, `${w}px WhatsApp sheet`); await p.keyboard.press('Escape');
+  await p.getByRole('button', { name: 'Notify customer…' }).first().click(); await p.waitForTimeout(500); await check(p, `${w}px notify customer sheet`); await p.keyboard.press('Escape');
   await ctx.close();
 }
 console.log(problems ? `${problems} problems` : 'All sheets OK');

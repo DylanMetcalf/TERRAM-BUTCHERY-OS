@@ -1,4 +1,4 @@
-import { ExternalLink, Sparkles, X } from 'lucide-react';
+import { Beef, ExternalLink, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatMoney } from '../lib/format';
@@ -50,7 +50,7 @@ export function ShowcaseAd({ ad, currency = 'ZAR', onClose, onOrder, preview }: 
           {ad.image ? (
             <img src={ad.image} alt="" className="size-full object-cover" />
           ) : (
-            <div className="flex size-full items-center justify-center bg-[radial-gradient(90%_120%_at_0%_100%,var(--brand-hover)_0%,transparent_70%)]"><Sparkles className="size-14 opacity-30" aria-hidden /></div>
+            <div className="flex size-full items-center justify-center bg-[radial-gradient(90%_120%_at_0%_100%,var(--brand-hover)_0%,transparent_70%)]"><span className="flex size-28 items-center justify-center rounded-full border border-brand-ink/25 bg-brand-ink/10"><Beef className="size-14" strokeWidth={1.5} aria-hidden /></span></div>
           )}
           <span className="absolute left-4 top-4 rounded-full bg-ochre px-3 py-1 text-[13px] font-bold text-white shadow">{ad.badge}</span>
         </div>

@@ -2,6 +2,7 @@ import { db, id, now } from '../db/db.js';
 import { emailConfigured, explainEmailError, sendEmail } from './email.js';
 import { recordSystemEvent } from './health.js';
 import { publish } from './realtime.js';
+import { getSettings } from './settings.js';
 
 /**
  * CENTRAL NOTIFICATION SERVICE (transactional outbox).
@@ -36,6 +37,17 @@ export interface NotifyInput {
   replyTo?: string | null;
   orderId?: string | null;
   customerId?: string | null;
+  /** A person chose to send this (a button), so it isn't held back by the automatic-email rule. */
+  manual?: boolean;
+}
+
+/**
+ * THE RULE: customers get one automatic email, "order confirmed". Anything else is only sent when a person
+ * chooses to (`manual`). Sign-in codes are not notifications: the customer asks for one and is waiting for it.
+ * The automatic list is a setting (notifications.autoKinds) so the farm can switch "order received" on.
+ */
+export function autoAllowed(kind: string): boolean {
+  return kind === 'signin_code' || getSettings().notifications.autoKinds.includes(kind);
 }
 
 const BACKOFF_MIN = [1, 5, 30, 120, 360];
@@ -49,6 +61,7 @@ const CHANNELS: Record<Channel, { ready: () => boolean; reason: string }> = {
 };
 
 export function notify(input: NotifyInput): { id: string; created: boolean } {
+  if (input.audience === 'customer' && !input.manual && !autoAllowed(input.kind)) return { id: '', created: false };
   const seenTo = new Set<string>();
   const to = input.to.map((x) => x.trim()).filter((x) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x) && !seenTo.has(x.toLowerCase()) && seenTo.add(x.toLowerCase()));
   const existing = db().prepare('SELECT id FROM notifications WHERE event_key = ?').get(input.key) as { id: string } | undefined;

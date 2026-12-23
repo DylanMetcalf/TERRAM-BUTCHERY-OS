@@ -57,6 +57,8 @@ export interface OrderSummary {
   delivery_arrangement?: 'standard' | 'custom' | 'separate' | 'collection' | null;
   released_unpaid_at?: string | null;
   released_unpaid_reason?: string | null;
+  price_adjustment_cents?: number | null;
+  price_adjustment_label?: string | null;
   payment_waived_at?: string | null;
   finalized_at?: string | null;
   finalized_version?: number;
@@ -82,6 +84,8 @@ export interface OrderItem {
   cut_at: string | null;
   packed_at: string | null;
   packed_weight_g: number | null;
+  line_override_cents?: number | null;
+  original_unit_price_cents?: number | null;
   /** The customer's preferred weight per piece, e.g. 300–400 g. */
   weight_pref?: { id: string; label: string; min_g: number | null; max_g: number | null } | null;
   expected_g?: number | null;

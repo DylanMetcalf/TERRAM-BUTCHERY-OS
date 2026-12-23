@@ -156,7 +156,7 @@ function Docket({ o, items, notes, business, onePerPage }: { o: OrderSummary; it
   // Once finalized, the docket carries the final weights, rates and amounts (same as the payment page)
   const final = !!o.finalized_at;
   const live = items.filter((i) => i.status === 'active');
-  const finalTotal = final ? live.reduce((t, i) => t + (i.final_cents ?? 0), o.delivery_fee_cents ?? 0) : null;
+  const finalTotal = final ? live.reduce((t, i) => t + (i.final_cents ?? 0), (o.delivery_fee_cents ?? 0) + (o.price_adjustment_cents ?? 0)) : null;
   return (
     <article className={`avoid mb-6 border-2 border-black text-[12px] leading-snug ${onePerPage ? 'break' : ''}`}>
       {/* Header */}
@@ -226,7 +226,7 @@ function Docket({ o, items, notes, business, onePerPage }: { o: OrderSummary; it
                 </td>
                 <td className={`${cell} text-[11.5px]`}>{i.special_instructions ? <b>{i.special_instructions}</b> : <span className="text-neutral-400">—</span>}</td>
                 <td className={`${cell} text-center text-[12px] font-semibold`}>{i.packed_weight_g && (i.pricing === 'by_weight' || i.pricing === 'estimate') ? (i.packed_weight_g / 1000).toFixed(3) : i.pricing === 'exact' && final ? 'pack' : ''}</td>
-                {final && <td className={`${cell} text-right text-[11.5px]`}>{i.sale_option_kind === 'pack' && i.qty.count && i.final_cents != null ? `${formatMoney(Math.round(i.final_cents / i.qty.count))}/pack` : i.price_cents != null ? `${formatMoney(i.price_cents)}/${i.price_unit === 'kg' ? 'kg' : 'each'}` : ''}</td>}
+                {final && <td className={`${cell} text-right text-[11.5px]`}>{i.sale_option_kind === 'pack' && i.qty.count && i.final_cents != null ? `${formatMoney(Math.round(i.final_cents / i.qty.count))}/pack` : i.line_override_cents != null ? 'set price' : i.price_cents != null ? `${formatMoney(i.price_cents)}/${i.price_unit === 'kg' ? 'kg' : 'each'}` : ''}</td>}
                 {final && <td className={`${cell} text-right text-[12px] font-semibold`}>{i.final_cents != null ? formatMoney(i.final_cents) : ''}</td>}
                 <td className={`${cell} text-center`}><Box done={!!i.packed_at} /></td>
                 {!final && <td className={cell} />}
@@ -239,6 +239,7 @@ function Docket({ o, items, notes, business, onePerPage }: { o: OrderSummary; it
             {final && (
               <>
                 {(o.delivery_fee_cents ?? 0) > 0 && <tr><td colSpan={6} className={`${cell} text-right`}>Delivery</td><td className={`${cell} text-right font-semibold`}>{formatMoney(o.delivery_fee_cents!)}</td><td className={cell} /></tr>}
+                {!!o.price_adjustment_cents && <tr><td colSpan={6} className={`${cell} text-right`}>{o.price_adjustment_label}</td><td className={`${cell} text-right font-semibold`}>{formatMoney(o.price_adjustment_cents)}</td><td className={cell} /></tr>}
                 <tr><td colSpan={6} className={`${cell} text-right font-bold`}>Final total</td><td className={`${cell} text-right text-[13px] font-extrabold`}>{formatMoney(finalTotal!)}</td><td className={cell} /></tr>
               </>
             )}

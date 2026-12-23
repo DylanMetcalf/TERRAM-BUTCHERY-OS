@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BellRing, Copy, FileText, Mail, MessageCircle, Send } from 'lucide-react';
 import { useState } from 'react';
 import { EmailPreview } from './OrderPlatform';
-import { PaymentRequestSheet } from './FinalWeighing';
+import { NotifySheet } from './InvoiceFlow';
 import { Badge, Button, Card, SectionTitle, Sheet, Textarea, useToast, type Tone } from './ui';
 import { api, ApiError } from '../lib/api';
 import { copyText } from '../lib/clipboard';
@@ -28,12 +28,12 @@ interface ReminderData {
 
 const TONE: Record<string, Tone> = { sent: 'field', queued: 'slate', failed: 'danger', skipped: 'neutral', manual: 'ochre' };
 
-export function CommunicationsPanel({ orderId, canWrite, hasInvoice, invoiceSent, canPay, paymentReady, awaitingCheck, onInvoiceNotify }: { orderId: string; canWrite: boolean; hasInvoice: boolean; invoiceSent: boolean; canPay: boolean; paymentReady: boolean; awaitingCheck?: boolean; onInvoiceNotify: () => void }) {
+export function CommunicationsPanel({ orderId, canWrite, hasInvoice, invoiceSent, canPay, awaitingCheck, onInvoiceNotify }: { orderId: string; canWrite: boolean; hasInvoice: boolean; invoiceSent: boolean; canPay: boolean; awaitingCheck?: boolean; onInvoiceNotify: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const key = ['order-comms', orderId];
   const { data } = useQuery({ queryKey: key, queryFn: () => api.get<Comms>(`/api/orders/${orderId}/communications`) });
-  const [sheet, setSheet] = useState<'confirm' | 'whatsapp' | 'whatsapp-invoice' | 'payment' | 'reminder' | null>(null);
+  const [sheet, setSheet] = useState<'confirm' | 'notify' | 'whatsapp-invoice' | 'reminder' | null>(null);
   const reminder = useQuery({ queryKey: ['payment-reminder', orderId], queryFn: () => api.get<ReminderData>(`/api/orders/${orderId}/payment-reminder`), enabled: canWrite && canPay });
   const rs = reminder.data?.state;
   const refresh = () => {
@@ -75,15 +75,11 @@ export function CommunicationsPanel({ orderId, canWrite, hasInvoice, invoiceSent
       <Card className="overflow-hidden">
         {canWrite && (
           <div className="grid grid-cols-1 gap-2 border-b border-line p-3 sm:grid-cols-2">
+            <Button variant="primary" icon={<Send className="size-4" />} onClick={() => setSheet('notify')} className="sm:col-span-2">Notify customer…</Button>
             <Button size="sm" icon={<Mail className="size-3.5" />} disabled={!data?.confirmation.to} onClick={() => setSheet('confirm')}>Send order confirmation…</Button>
-            {awaitingCheck ? (
-              <p className="flex items-center rounded-xl bg-ochre-soft px-3 py-2 text-[12.5px] text-ochre-soft-ink">Customer says they’ve paid: check the bank under Payment before asking again.</p>
-            ) : (
-              <Button size="sm" icon={<Send className="size-3.5" />} disabled={!paymentReady} onClick={() => setSheet('payment')} title={paymentReady ? undefined : 'Finalize the order first'}>Send payment request…</Button>
-            )}
+            {awaitingCheck && <p className="rounded-xl bg-ochre-soft px-3 py-2 text-[12.5px] text-ochre-soft-ink sm:col-span-2">Customer says they’ve paid: check the bank under Payment before asking again.</p>}
             <Button size="sm" icon={<FileText className="size-3.5" />} disabled={!hasInvoice || !canPay} onClick={onInvoiceNotify} title={hasInvoice ? undefined : 'Upload the invoice first'}>{invoiceSent ? 'Send invoice notification again…' : 'Send invoice notification…'}</Button>
             <Button size="sm" icon={<MessageCircle className="size-3.5" />} disabled={!data?.whatsapp_invoice} onClick={() => setSheet('whatsapp-invoice')} title={hasInvoice ? undefined : 'Upload the invoice first'}>Send invoice on WhatsApp…</Button>
-            <Button size="sm" icon={<MessageCircle className="size-3.5" />} disabled={!data} onClick={() => setSheet('whatsapp')}>WhatsApp message…</Button>
             <Button size="sm" variant="ghost" icon={<Copy className="size-3.5" />} disabled={!data} onClick={copyLink} className="sm:col-span-2">Copy customer portal link</Button>
           </div>
         )}
@@ -106,10 +102,9 @@ export function CommunicationsPanel({ orderId, canWrite, hasInvoice, invoiceSent
         <p className="border-t border-line bg-surface-2 px-4 py-2 text-[12px] text-ink-3">“Sent” means our mail server accepted the email; we can’t see whether it reached the inbox. WhatsApp messages are sent from your phone and aren’t tracked.</p>
       </Card>
       {sheet === 'confirm' && data && <ConfirmationSheet orderId={orderId} c={data.confirmation} sentBefore={history.some((h) => h.kind === 'order_received')} onClose={() => setSheet(null)} onDone={refresh} onError={fail} />}
-      {sheet === 'whatsapp' && data && <WhatsAppSheet orderId={orderId} w={data.whatsapp} onClose={() => setSheet(null)} onDone={refresh} onError={fail} />}
       {sheet === 'whatsapp-invoice' && data?.whatsapp_invoice && <WhatsAppSheet orderId={orderId} w={data.whatsapp_invoice} onClose={() => setSheet(null)} onDone={refresh} onError={fail} />}
       {sheet === 'reminder' && canPay && reminder.data?.draft && rs && <ReminderSheet orderId={orderId} d={reminder.data.draft} s={rs} onClose={() => setSheet(null)} onDone={refresh} onError={fail} />}
-      <PaymentRequestSheet orderId={orderId} open={sheet === 'payment'} onClose={() => { setSheet(null); refresh(); }} />
+      {sheet === 'notify' && <NotifySheet orderId={orderId} onClose={() => { setSheet(null); refresh(); }} />}
     </section>
   );
 }

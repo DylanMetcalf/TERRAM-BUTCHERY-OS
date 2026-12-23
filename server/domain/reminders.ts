@@ -152,7 +152,7 @@ export function sendPaymentReminder(orderId: string, actor: Actor) {
   if (!d.to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.to)) throw badRequest('This order has no usable email address. Use WhatsApp instead, or fix the email under Customer.');
   if (st.last_reminder_at && Date.now() - Date.parse(st.last_reminder_at) < 5 * 60_000) throw conflict('A reminder was just sent for this order.');
   const n = st.reminders_sent + 1;
-  const r = notify({ key: `payment_reminder:${orderId}:${d.request_id}:${n}`, kind: 'payment_reminder', audience: 'customer', to: [d.to], ...d.email, replyTo: getSettings().business.email || null, orderId, customerId: d.customerId });
+  const r = notify({ key: `payment_reminder:${orderId}:${d.request_id}:${n}`, kind: 'payment_reminder', audience: 'customer', manual: true, to: [d.to], ...d.email, replyTo: getSettings().business.email || null, orderId, customerId: d.customerId });
   if (!r.created) throw conflict('A reminder was just sent for this order.');
   const row = db().prepare('SELECT status FROM notifications WHERE id = ?').get(r.id) as { status: string } | undefined;
   if (row?.status === 'skipped') throw badRequest('That email address couldn’t be used, so nothing was sent.');

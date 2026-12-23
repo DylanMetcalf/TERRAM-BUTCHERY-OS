@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 import { Logo } from './order-bits';
+import { FestiveStrip } from './Festive';
 import { cx } from './ui';
 
 /**
@@ -35,6 +36,7 @@ export function SiteHeader({ subtitle, width = 'max-w-5xl', right }: { subtitle?
   }, [loc.pathname, loc.hash]);
   const active = (to: string) => (to === '/' ? loc.pathname === '/' && !loc.hash : to.startsWith('/#') ? loc.pathname === '/' && loc.hash === to.slice(1) : loc.pathname.startsWith(to) || (to === '/faq' && loc.pathname === '/help'));
   return (
+    <>
     <header className="relative z-40 bg-charcoal text-white print:hidden">
       <div className={cx('mx-auto flex h-[72px] items-center justify-between gap-2 px-5 sm:gap-3 sm:px-8', width)}>
         {canGoBack && (
@@ -80,6 +82,8 @@ export function SiteHeader({ subtitle, width = 'max-w-5xl', right }: { subtitle?
         </nav>
       )}
     </header>
+    {info?.festive && !/^\/(o|pay)\//.test(loc.pathname) && <FestiveStrip until={info.festive.until} />}
+    </>
   );
 }
 

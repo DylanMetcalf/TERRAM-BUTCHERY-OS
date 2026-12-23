@@ -244,7 +244,6 @@ function FormSettings({ s, env }: { s: any; env: any }) {
       <Field label="Email and WhatsApp note" hint="Shown beside the email field, on the confirmation screen and in the order emails. Say that order updates come by email and delivery is arranged on WhatsApp."><Textarea rows={3} value={v.emailNote ?? ''} onChange={(e) => setV({ ...v, emailNote: e.target.value })} /></Field>
       <Field label="Notice note" hint="Shown when customers choose a date."><Textarea rows={2} value={v.noticeNote ?? ''} onChange={(e) => setV({ ...v, noticeNote: e.target.value })} /></Field>
       <Field label="Order terms" hint="One per line. Customers tick to accept these before sending. Leave empty to skip."><Textarea rows={6} value={v.terms} onChange={(e) => setV({ ...v, terms: e.target.value })} /></Field>
-      <Switch checked={v.emailCustomer !== false} onChange={(x) => setV({ ...v, emailCustomer: x })} label="Email customers a copy of their order" description="Sent when they give an email address: what they ordered, the reference number and that you’ll confirm it. Replies come to your business email." />
       <Field label="Email every online order to" hint="One address per line. Each new order arrives with the items, date, contact details and a link to open it.">
         <Textarea rows={3} value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="name@example.com" />
       </Field>
@@ -620,6 +619,7 @@ function PaymentsSettings({ s, env }: { s: any; env: any }) {
 function MessagesSettings({ s }: { s: any }) {
   const [n, setN] = useState({ ...s.notifications, staffEmails: (s.notifications.staffEmails ?? []).join(', '), paymentReviewEmails: (s.notifications.paymentReviewEmails ?? []).join(', ') });
   const [r, setR] = useState(s.retention);
+  const setAuto = (k: string, on: boolean) => setN({ ...n, autoKinds: on ? [...new Set([...n.autoKinds, k])] : n.autoKinds.filter((x: string) => x !== k) });
   const saveN = useSave('notifications');
   const saveR = useSave('retention');
   const [filter, setFilter] = useState<'problems' | 'all'>('problems');
@@ -627,15 +627,17 @@ function MessagesSettings({ s }: { s: any }) {
   return (
     <div className="space-y-6">
       <EmailAudit />
+      <Panel title="Automatic emails to customers" footer={<Button variant="primary" loading={saveN.isPending} onClick={() => saveN.mutate({ autoKinds: n.autoKinds })}>Save</Button>}>
+        <p className="text-[13.5px] text-ink-2">These are the only emails a customer can get without someone here choosing to send it. Everything else (final amount and payment link, packed, out for delivery and so on) is sent with <b>Notify customer</b> on the order: by email, WhatsApp, both, or not at all.</p>
+        <Switch checked={n.autoKinds.includes('order_confirmed')} onChange={(x) => setAuto('order_confirmed', x)} label="Order confirmed" description="When you confirm an order." />
+        <Switch checked={n.autoKinds.includes('order_received')} onChange={(x) => setAuto('order_received', x)} label="Order received" description="A copy as soon as they order on the website, before you confirm it. They always see “Order received” on screen." />
+      </Panel>
       <Panel title="Staff emails" footer={<Button variant="primary" loading={saveN.isPending} onClick={() => saveN.mutate({ ...n, staffEmails: n.staffEmails.split(/[\s,;]+/).filter(Boolean), paymentReviewEmails: n.paymentReviewEmails.split(/[\s,;]+/).filter(Boolean) })}>Save</Button>}>
         <Field label="Who gets staff alerts" hint="New orders, proofs of payment, declined changes. Separate addresses with commas. If empty, the order-form notification addresses are used."><Input value={n.staffEmails} onChange={(e) => setN({ ...n, staffEmails: e.target.value })} placeholder="orders@terramfarm.co.za" /></Field>
-        <Switch checked={!!n.notifyPreparation} onChange={(x) => setN({ ...n, notifyPreparation: x })} label="Email customers when preparation starts" />
         <Field label="Who checks the bank when a customer says they’ve paid" hint="Gets “Payment Verification Required” when a customer taps “Already paid?” or uploads proof. Separate addresses with commas. If empty, the staff alert addresses are used."><Input value={n.paymentReviewEmails} onChange={(e) => setN({ ...n, paymentReviewEmails: e.target.value })} placeholder="accounts@…" /></Field>
         <p className="text-[13px] text-ink-3">Invoice emails are only sent when someone chooses “Save and notify” or “Notify customer” on the order.</p>
       </Panel>
-      <Panel title="Reminders & feedback" footer={<Button variant="primary" loading={saveR.isPending} onClick={() => saveR.mutate(r)}>Save</Button>}>
-        <Switch checked={!!r.remindersEnabled} onChange={(x) => setR({ ...r, remindersEnabled: x })} label="Reorder reminders" description="Only for customers who ticked “send me reminders”. One email per completed order, with an unsubscribe link." />
-        {r.remindersEnabled && <Field label="Days after completion"><Input type="number" min={3} max={120} value={r.reminderDays} onChange={(e) => setR({ ...r, reminderDays: Number(e.target.value) })} className="w-28" /></Field>}
+      <Panel title="Feedback" footer={<Button variant="primary" loading={saveR.isPending} onClick={() => saveR.mutate(r)}>Save</Button>}>
         <Switch checked={!!r.feedbackEnabled} onChange={(x) => setR({ ...r, feedbackEnabled: x })} label="Ask for feedback after completion" description="Optional for the customer, on their order page." />
       </Panel>
       <Card>
@@ -709,6 +711,7 @@ function WebsiteSettings({ s }: { s: any }) {
         <Field label="Headline"><Input value={c.announcement?.title ?? ''} maxLength={120} onChange={(e) => setC({ ...c, announcement: { enabled: !!c.announcement?.enabled, title: e.target.value, body: c.announcement?.body ?? '' } })} placeholder="e.g. We’re now open in …" /></Field>
         <Field label="Details" hint="Where, when and how to find you. Only say what is true."><Textarea rows={2} value={c.announcement?.body ?? ''} maxLength={600} onChange={(e) => setC({ ...c, announcement: { enabled: !!c.announcement?.enabled, title: c.announcement?.title ?? '', body: e.target.value } })} /></Field>
       </Card>
+      <FestiveSetting s={s} />
       <Switch checked={c.socialPopup !== false} onChange={(x) => setC({ ...c, socialPopup: x })} label="Show the “follow us on Instagram” pop-up" description="A friendly, easy-to-close pop-up on the home page (once every three weeks per visitor) asking people to follow you, leave a Google review and share photos. Uses the Instagram and Google review links in Business settings." />
       <Field label="“Share the love” note" hint="Shown on the order confirmation, the customer’s order page, About and FAQs, with a button that opens WhatsApp so they can send photos. Leave empty to hide it."><Textarea rows={4} value={c.communityNote ?? ''} onChange={(e) => setC({ ...c, communityNote: e.target.value })} /></Field>
     </Panel>
@@ -854,5 +857,21 @@ function ShowcaseSettings({ s }: { s: any }) {
       </fieldset>
       {preview && ad && <ShowcaseAd ad={ad as any} currency={s.business?.currency} preview onClose={() => setPreview(false)} />}
     </Panel>
+  );
+}
+
+/** The festive look on the public pages. It ends by itself at the time you set. */
+function FestiveSetting({ s }: { s: any }) {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const local = (iso: string | null) => { if (!iso) return ''; const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const [on, setOn] = useState<boolean>(!!s.festive?.enabled);
+  const [until, setUntil] = useState(local(s.festive?.until ?? null));
+  const save = useSave('festive');
+  return (
+    <Card className="space-y-3 p-3">
+      <Switch checked={on} onChange={setOn} label="Festive look" description="Lights, a greeting and a countdown at the top of the website. It switches off by itself." />
+      <Field label="Ends"><Input type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} className="max-w-64" /></Field>
+      <Button type="button" size="sm" loading={save.isPending} disabled={on && !until} onClick={() => save.mutate({ enabled: on, until: until ? new Date(until).toISOString() : null })}>Save festive look</Button>
+    </Card>
   );
 }

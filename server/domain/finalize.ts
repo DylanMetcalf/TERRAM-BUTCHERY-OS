@@ -34,6 +34,8 @@ export interface FinalLine {
   pack_count: number | null;
   pack_price_cents: number | null;
   line_cents: number;
+  /** The total was set by hand, so weight × price isn't shown. */
+  custom_total?: boolean;
 }
 
 export interface FinalSnapshot {
@@ -43,6 +45,8 @@ export interface FinalSnapshot {
   storage: string | null;
   lines: FinalLine[];
   delivery_fee_cents: number;
+  adjustment_cents?: number;
+  adjustment_label?: string | null;
   total_cents: number;
   finalized_at: string;
   finalized_by: string | null;
@@ -59,7 +63,7 @@ export function finalizationProblems(orderId: string): string[] {
   const items = getItems(orderId);
   if (!items.length) out.push('The order has no items.');
   for (const i of items) {
-    if (i.pricing === 'unpriced') out.push(`${i.name_snapshot} has no price.`);
+    if (i.pricing === 'unpriced' && i.final_cents == null) out.push(`${i.name_snapshot} has no price.`);
     else if (needsWeight(i.pricing) && !i.packed_weight_g) out.push(`Enter the packed weight of ${i.qty_label} ${i.name_snapshot}.`);
   }
   const pending = (db().prepare("SELECT COUNT(*) n FROM order_amendments WHERE order_id = ? AND status = 'proposed' AND requires_approval = 1").get(orderId) as { n: number }).n;
@@ -152,19 +156,21 @@ function writeFinalization(orderId: string, actor: Actor, reason: string | null)
       preparation: i.preparation_label || null,
       pricing: i.pricing ?? 'exact',
       weight_g: needsWeight(i.pricing) ? i.packed_weight_g : null,
-      unit_price_cents: i.price_cents,
+      unit_price_cents: i.line_override_cents != null ? null : i.price_cents,
       price_unit: i.price_unit,
       pack_count: i.sale_option_kind === 'pack' && i.qty.count ? i.qty.count : null,
       pack_price_cents: i.sale_option_kind === 'pack' && i.qty.count ? Math.round(i.final_cents / i.qty.count) : null,
       line_cents: i.final_cents,
+      ...(i.line_override_cents != null ? { custom_total: true } : {}),
     };
   });
   const fee = o.delivery_fee_cents ?? 0;
-  const total = lines.reduce((t, l) => t + l.line_cents, fee);
+  const adj = o.price_adjustment_cents ?? 0;
+  const total = lines.reduce((t, l) => t + l.line_cents, fee + adj);
   if (o.final_total_cents !== total) throw conflict('The total didn’t add up. Please try again.');
   const version = (o.finalized_version ?? 0) + 1;
   const ts = now();
-  const snapshot: FinalSnapshot = { version, order_number: o.order_number, customer_name: o.customer_name, storage: o.storage ?? null, lines, delivery_fee_cents: fee, total_cents: total, finalized_at: ts, finalized_by: actor.name ?? null };
+  const snapshot: FinalSnapshot = { version, order_number: o.order_number, customer_name: o.customer_name, storage: o.storage ?? null, lines, delivery_fee_cents: fee, ...(adj ? { adjustment_cents: adj, adjustment_label: o.price_adjustment_label } : {}), total_cents: total, finalized_at: ts, finalized_by: actor.name ?? null };
   const fid = id('fin_');
   db().prepare('INSERT INTO order_finalizations (id, order_id, version, snapshot, total_cents, created_by, created_by_name, created_at) VALUES (?,?,?,?,?,?,?,?)').run(fid, orderId, version, JSON.stringify(snapshot), total, actor.userId, actor.name ?? null, ts);
   db().prepare('UPDATE orders SET finalized_at = ?, finalized_by = ?, finalized_version = ?, updated_at = ? WHERE id = ?').run(ts, actor.userId, version, ts, orderId);
@@ -180,11 +186,11 @@ function writeFinalization(orderId: string, actor: Actor, reason: string | null)
  * (it is withdrawn and staff are asked to send the new amount). Customers are never left with an
  * old total. Does nothing if the order isn't finalized or the total is unchanged.
  */
-export function refreshFinalization(orderId: string, actor: Actor, reason: string) {
+export function refreshFinalization(orderId: string, actor: Actor, reason: string, force = false) {
   const o = requireOrder(orderId);
   if (!o.finalized_at) return null;
   const cur = latestFinalization(orderId);
-  if (o.final_total_cents == null || (cur && cur.total_cents === o.final_total_cents && cur.snapshot.lines.length === getItems(orderId).length && !/weight/i.test(reason))) return null;
+  if (o.final_total_cents == null || (!force && cur && cur.total_cents === o.final_total_cents && cur.snapshot.lines.length === getItems(orderId).length && !/weight/i.test(reason))) return null;
   const before = cur?.total_cents ?? null;
   tx(() => {
     db().prepare('UPDATE order_finalizations SET superseded_at = ?, superseded_by = ?, superseded_reason = ? WHERE order_id = ? AND superseded_at IS NULL').run(now(), actor.userId, reason.slice(0, 500), orderId);

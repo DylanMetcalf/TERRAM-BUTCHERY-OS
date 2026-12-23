@@ -785,4 +785,16 @@ CREATE TABLE site_page_hits (
 );
 `,
   },
+  {
+    id: 12,
+    name: 'invoice_editing',
+    sql: `
+-- Editing one order's invoice after weighing (never the catalogue): a set line total, the price the line had
+-- before it was edited, and one labelled adjustment (discount or extra) on the order.
+ALTER TABLE order_items ADD COLUMN line_override_cents INTEGER;
+ALTER TABLE order_items ADD COLUMN original_unit_price_cents INTEGER;
+ALTER TABLE orders ADD COLUMN price_adjustment_cents INTEGER;
+ALTER TABLE orders ADD COLUMN price_adjustment_label TEXT;
+`,
+  },
 ];

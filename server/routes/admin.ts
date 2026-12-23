@@ -121,6 +121,7 @@ const SectionSchemas: Record<keyof BusinessSettings, z.ZodTypeAny> = {
       reminderDays: z.number().int().min(0).max(60),
     })
     .partial(),
+  festive: z.object({ enabled: z.boolean(), until: z.string().datetime().nullable() }).refine((v) => !v.enabled || !!v.until, { message: 'Choose when the festive look ends.' }),
   showcase: z
     .object({
       enabled: z.boolean(),
@@ -140,7 +141,7 @@ const SectionSchemas: Record<keyof BusinessSettings, z.ZodTypeAny> = {
   help: z.object({ faq: z.array(z.object({ q: z.string().trim().min(3).max(200), a: z.string().trim().min(3).max(2000), category: z.string().trim().max(40).optional() })).max(60) }),
   content: z.object({ announcement: z.object({ enabled: z.boolean(), title: z.string().trim().max(120), body: z.string().trim().max(600) }), socialPopup: z.boolean(), communityNote: z.string().trim().max(800), aboutIntro: z.string().trim().max(1500), aboutSections: z.array(z.object({ title: z.string().trim().min(1).max(80), body: z.string().trim().min(1).max(3000) })).max(12) }).partial(),
   retention: z.object({ remindersEnabled: z.boolean(), reminderDays: z.number().int().min(3).max(120), feedbackEnabled: z.boolean() }).partial(),
-  notifications: z.object({ staffEmails: z.array(z.string().trim().email('Check the email addresses — one looks wrong.')).max(10), notifyPreparation: z.boolean(), invoiceReadyEmail: z.boolean(), paymentReviewEmails: z.array(z.string().trim().email('Check the email addresses — one looks wrong.')).max(10) }).partial(),
+  notifications: z.object({ autoKinds: z.array(z.enum(['order_received', 'order_confirmed'])).max(2), staffEmails: z.array(z.string().trim().email('Check the email addresses — one looks wrong.')).max(10), notifyPreparation: z.boolean(), invoiceReadyEmail: z.boolean(), paymentReviewEmails: z.array(z.string().trim().email('Check the email addresses — one looks wrong.')).max(10) }).partial(),
   customerForm: z.object({ enabled: z.boolean(), intro: z.string().max(600), confirmationMessage: z.string().max(600), showPrices: z.boolean(), terms: z.string().max(3000), noticeNote: z.string().max(400), notifyEmails: z.array(z.string().trim().email('Check the email addresses — one looks wrong.')).max(10), emailCustomer: z.boolean(), emailNote: z.string().trim().max(500) }).partial(),
   brand: z
     .object({

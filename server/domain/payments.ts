@@ -153,7 +153,7 @@ export function sendPaymentRequestEmail(orderId: string, request: any, resend = 
   const m = paymentRequestMessage(orderId, request);
   if (!m.to) return null;
   const s = getSettings();
-  return notify({ key: `payment_requested:${request.id}${resend ? `:resend${resend}` : ''}`, kind: 'payment_requested', audience: 'customer', to: [m.to], ...m.email, replyTo: s.business.email || null, orderId, customerId: m.customerId });
+  return notify({ key: `payment_requested:${request.id}${resend ? `:resend${resend}` : ''}`, kind: 'payment_requested', audience: 'customer', manual: true, to: [m.to], ...m.email, replyTo: s.business.email || null, orderId, customerId: m.customerId });
 }
 
 /** Called whenever an order's lines or weights change: an open request for the wrong amount stops being payable. */
@@ -467,7 +467,7 @@ export function settlePaymentCheck(
     const req = openRequest(orderId);
     const n = (db().prepare("SELECT COUNT(*) n FROM order_events WHERE order_id = ? AND type = 'payment_not_received'").get(orderId) as { n: number }).n;
     const e = layout({ subject: `About your payment for order #${o.order_number}`, preheader: 'We couldn’t find the payment yet.', greeting: `Hi ${c.firstName},`, intro: [`We haven’t been able to find your payment for order #${o.order_number} in our bank account yet.`], blocks: [{ facts: [['From us', input.message!.trim().slice(0, 500)]] }], cta: req ? { label: 'Open my payment page', url: orderUrl(orderId, '#pay') } : undefined, closing: ['If you think this is a mistake, please reply to this email or call us.', ...signOff()] });
-    notify({ key: `payment_not_received:${orderId}:${n}`, kind: 'declaration_rejected', audience: 'customer', to: [c.email], ...e, orderId, customerId: c.customerId });
+    notify({ key: `payment_not_received:${orderId}:${n}`, kind: 'declaration_rejected', audience: 'customer', manual: true, to: [c.email], ...e, orderId, customerId: c.customerId });
   }
   publish(['orders', 'exceptions'], { orderId });
   return null;
