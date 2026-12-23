@@ -40,7 +40,7 @@ r.get('/info', (c) => {
     business: { name: s.business.name, tagline: s.business.tagline, phone: s.business.phone, email: s.business.email, address: s.business.address, instagramUrl: s.business.instagramUrl || null, googleReviewUrl: s.business.googleReviewUrl || null, facebookUrl: s.business.facebookUrl || null },
     delivery: deliveryInfo(),
     showcase: activeShowcase(publicProduct),
-    festive: activeFestive(),
+    festive: !!activeFestive(), // on or off only: the end time stays in Settings
     content: { aboutIntro: s.content.aboutIntro, aboutSections: s.content.aboutSections, communityNote: s.content.communityNote, socialPopup: s.content.socialPopup !== false, announcement: s.content.announcement?.enabled && s.content.announcement.title.trim() ? { title: s.content.announcement.title, body: s.content.announcement.body } : null },
     // Only what the order form needs — never the internal email recipients or banking details
     form: { enabled: s.customerForm.enabled, intro: s.customerForm.intro, confirmationMessage: s.customerForm.confirmationMessage, showPrices: s.customerForm.showPrices, terms: s.customerForm.terms, noticeNote: s.customerForm.noticeNote, receivedEmail: s.customerForm.emailCustomer && s.notifications.autoKinds.includes('order_received'), emailNote: s.customerForm.emailNote, deliveryDayNote: s.fulfilment.deliveryDayNote, leadTime: s.orders.leadTimeText, packagingNote: PACKAGING_NOTE, freshMaxHours: s.fulfilment.freshMaxHours },

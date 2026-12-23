@@ -49,14 +49,17 @@ await api(staff, 'PUT', '/api/admin/settings/fulfilment', { customerChooses: tru
 const phone = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1' });
 const c = await phone.newPage(); watch(c);
 
-await check('A festive lights, greeting and countdown show on the website, and not on payment or staff pages', async () => {
+await check('A festive lights and greeting show on the website with no end time; staff see the time left in Settings', async () => {
   await c.goto(base + '/');
   await c.getByText('Happy festive season from our family to yours').waitFor();
-  expect((await c.getByText(/Festive look ends in 2d 23h \d+m/).count()) === 1, 'countdown missing or wrong');
+  expect((await c.getByText(/ends in|\d+d \d+h/).count()) === 0, 'customers can see when the festive look ends');
+  expect((await api(c, 'GET', '/api/public/info')).body.festive === true, 'the end time is still sent to the website');
   expect(await noSideScroll(c), 'sideways scroll with the festive strip');
   if (process.env.SHOTS) await c.screenshot({ path: `${process.env.SHOTS}/festive-home.png` });
   await staff.goto(base + '/');
-  expect((await staff.getByText(/Festive look ends/).count()) === 0, 'festive strip shown to staff');
+  expect((await staff.getByText(/Happy festive season/).count()) === 0, 'festive strip shown to staff');
+  await staff.goto(base + '/settings?tab=website');
+  await staff.getByText(/On the website now, ends in 2d 23h/).waitFor();
 });
 await check('B product of the month is Rib-Eye on the Bone, with today’s price, and opens on the order form', async () => {
   const ad = c.getByRole('dialog', { name: 'Rib-Eye on the Bone' });
@@ -340,7 +343,7 @@ await check('24 weigh → invoice → send on a phone: edit the price per kg and
   await c.goto(base + pay);
   await c.getByText('Discount').waitFor();
   expect((await c.locator('body').innerText()).replace(/[\s\u00a0]/g, '').includes((before - 30).toFixed(2).replace('.', ',')), 'payment page total differs from the invoice');
-  expect((await c.getByText(/Festive look ends/).count()) === 0, 'festive strip on the payment page');
+  expect((await c.getByText(/Happy festive season/).count()) === 0, 'festive strip on the payment page');
   await m.close();
 });
 await check('25 only the two allowed kinds of automatic email exist, and nothing was emailed by the website order', async () => {

@@ -867,9 +867,12 @@ function FestiveSetting({ s }: { s: any }) {
   const [on, setOn] = useState<boolean>(!!s.festive?.enabled);
   const [until, setUntil] = useState(local(s.festive?.until ?? null));
   const save = useSave('festive');
+  const mins = s.festive?.enabled && s.festive.until ? Math.floor((Date.parse(s.festive.until) - Date.now()) / 60_000) : 0;
+  const time = mins >= 1440 ? `${Math.floor(mins / 1440)}d ${Math.floor((mins % 1440) / 60)}h` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
   return (
     <Card className="space-y-3 p-3">
-      <Switch checked={on} onChange={setOn} label="Festive look" description="Lights, a greeting and a countdown at the top of the website. It switches off by itself." />
+      <Switch checked={on} onChange={setOn} label="Festive look" description="Lights and a greeting at the top of the website. It switches off by itself at the time below. Customers don’t see when it ends." />
+      <p className="text-[13.5px] font-medium text-ink-2">{mins > 0 ? `On the website now, ends in ${time}` : 'Not showing on the website'}</p>
       <Field label="Ends"><Input type="datetime-local" value={until} onChange={(e) => setUntil(e.target.value)} className="max-w-64" /></Field>
       <Button type="button" size="sm" loading={save.isPending} disabled={on && !until} onClick={() => save.mutate({ enabled: on, until: until ? new Date(until).toISOString() : null })}>Save festive look</Button>
     </Card>
